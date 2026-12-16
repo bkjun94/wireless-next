@@ -1011,6 +1011,7 @@ static int nrc_mac_start(struct ieee80211_hw *hw)
 	struct nrc *nw = hw->priv;
 	struct nrc_hif_device *hdev = nw->hdev;
 	struct sk_buff *skb;
+	const char *cc;
 	int alloc_size;
 
 	DBG_MAC("%s called", __FUNCTION__);
@@ -1018,23 +1019,13 @@ static int nrc_mac_start(struct ieee80211_hw *hw)
 	/* A restart or resume calls .start without .stop; keep the gate closed
 	 * until this start succeeds, so a failed start does not leave it open. */
 	nrc_mac_rx_gate(nw, false);
-	/*
-	 * nw->alpha2 is initialised to "99" (the driver sentinel for
-	 * "no CC set yet").  At boot with auto-loaded modules, cfg80211
-	 * calls nrc_reg_notifier("00") which is skipped, so alpha2 stays
-	 * "99" and g_bd_valid stays false.  Detect both "99" and an empty
-	 * string as "unset" and default to "US" so that BD is pushed to FW
-	 * and WLAN can start.
-	 * Under start_modular.py flow this branch never fires because
-	 * 'iw reg set US' runs before hostapd/wpa_supplicant starts.
-	 */
-	if (!nw->alpha2[0] || (nw->alpha2[0] == '9' && nw->alpha2[1] == '9')) {
-		const char *cc = nrc_reg_param_country(nw);
-
-		WARN_MAC(
-			"mac_start: no valid CC set (boot auto-load, CC=%c%c); defaulting to %s",
-			nw->alpha2[0] ? nw->alpha2[0] : '?',
-			nw->alpha2[1] ? nw->alpha2[1] : '?', cc ? cc : "US");
+	/* No country yet ("99"), a newer nrc_country_code (sysfs) or no BD in FW: FW gets the country and BD. */
+	cc = nrc_reg_param_country(nw);
+	if (!nw->alpha2[0] || (nw->alpha2[0] == '9' && nw->alpha2[1] == '9') ||
+	    (cc && memcmp(nw->alpha2, cc, 2)) || !g_bd_valid) {
+		INFO_MAC("mac_start: CC %c%c -> %s",
+			 nw->alpha2[0] ? nw->alpha2[0] : '?',
+			 nw->alpha2[1] ? nw->alpha2[1] : '?', cc ? cc : "US");
 		nw->alpha2[0] = cc ? cc[0] : 'U';
 		nw->alpha2[1] = cc ? cc[1] : 'S';
 		nrc_restore_reg_domain(nw);
@@ -1308,7 +1299,6 @@ static int nrc_mac_add_interface(struct ieee80211_hw *hw,
 		goto out;
 	}
 
-	nw->reg_locked = false;
 	nw->promisc = false;
 
 	if (vif->type == NL80211_IFTYPE_AP ||
@@ -2215,7 +2205,6 @@ static void nrc_bss_handle_assoc(struct ieee80211_hw *hw,
 #endif
 
 	if (assoc) {
-		nw->reg_locked = true;
 		nrc_bss_assoc(hw, vif, info, skb);
 
 		spin_lock_bh(&nw->vif_lock);
@@ -2292,9 +2281,6 @@ static void nrc_bss_handle_beacon_int(struct ieee80211_hw *hw,
 	DBG_MAC("beacon: %s, interval=%u, dtim_period:%u",
 		info->enable_beacon ? "enabled" : "disabled", info->beacon_int,
 		info->dtim_period);
-	if (beacon_enabled_changed)
-		nw->reg_locked = info->enable_beacon;
-
 	nw->beacon_int = bi = info->beacon_int;
 	if (!nw->params->disable_cqm && vif->type == NL80211_IFTYPE_STATION) {
 		/* 0 means "no timeout" here: keep at least one interval */
@@ -2695,7 +2681,6 @@ static void nrc_mac_stop_ap(struct ieee80211_hw *hw, struct ieee80211_vif *vif)
 	u8 beacon_enable = 0;
 
 	INFO_STATE("stop_ap: vif=%pM", vif->addr);
-	nw->reg_locked = false;
 
 	skb = nrc_hal_ops_wim_alloc_skb_vif(vif, WIM_CMD_SET, WIM_MAX_SIZE);
 	if (!skb)
@@ -5060,8 +5045,8 @@ static void nrc_reg_clear_radar(struct wiphy *wiphy)
 }
 
 /*
- * The HaLow country (nrc_country_code= at load, then the accepted hint or a
- * sysfs write; both upper case), or NULL when the module was loaded without one ("!").
+ * The HaLow country (nrc_country_code= at load or a sysfs write; upper case),
+ * or NULL when the module was loaded without one ("!").
  */
 const char *nrc_reg_param_country(struct nrc *nw)
 {
@@ -5070,30 +5055,6 @@ const char *nrc_reg_param_country(struct nrc *nw)
 	if (cc && cc[0] >= 'A' && cc[0] <= 'Z' && cc[1] >= 'A' && cc[1] <= 'Z' && !cc[2])
 		return cc;
 	return NULL;
-}
-
-/* True when a hint can be taken as the HaLow country: interface up, no link, none taken yet. */
-static bool nrc_reg_hint_acceptable(struct nrc *nw)
-{
-	struct ieee80211_vif *vif;
-	bool up = false;
-	int i;
-
-	if (nw->reg_locked)
-		return false;
-	for (i = 0; i < NR_NRC_VIF; i++) {
-		vif = nw->vif[i];
-		if (!vif || vif->type == NL80211_IFTYPE_MONITOR)
-			continue;
-#ifdef NRC_USE_VIF_CFG
-		if (vif->bss_conf.enable_beacon || vif->cfg.assoc)
-#else
-		if (vif->bss_conf.enable_beacon || vif->bss_conf.assoc)
-#endif
-			return false;
-		up = true;
-	}
-	return up;
 }
 
 static void nrc_reg_notifier(struct wiphy *wiphy,
@@ -5114,9 +5075,9 @@ static void nrc_reg_notifier(struct wiphy *wiphy,
 	DBG_MAC("request->initiator:%d", request->initiator);
 
 	if (request->initiator != NL80211_REGDOM_SET_BY_DRIVER && cc &&
-	    memcmp(request->alpha2, cc, 2) && !nrc_reg_hint_acceptable(nw)) {
-		/* Outside the start-up window it is another radio's hint (OS wpa_supplicant). */
-		INFO("regulatory: hint %c%c (initiator %d) while HaLow is not starting, using %c%c (nrc_country_code)",
+	    memcmp(request->alpha2, cc, 2)) {
+		/* The HaLow country is nrc_country_code only: a USER hint is another radio's. */
+		INFO("regulatory: hint %c%c (initiator %d) not taken, HaLow country %c%c (nrc_country_code)",
 		     request->alpha2[0], request->alpha2[1], request->initiator,
 		     cc[0], cc[1]);
 		fallback = *request;
@@ -5124,16 +5085,6 @@ static void nrc_reg_notifier(struct wiphy *wiphy,
 		fallback.alpha2[0] = cc[0];
 		fallback.alpha2[1] = cc[1];
 		request = &fallback;
-	} else if (request->initiator != NL80211_REGDOM_SET_BY_DRIVER && cc &&
-		   request->alpha2[0] >= 'A' && request->alpha2[0] <= 'Z' &&
-		   request->alpha2[1] >= 'A' && request->alpha2[1] <= 'Z' &&
-		   nrc_reg_hint_acceptable(nw)) {
-		/* The first hint of the window is the HaLow one: it becomes the HaLow country. */
-		nw->reg_locked = true;
-		nw->params->nrc_country_code[0] = request->alpha2[0];
-		nw->params->nrc_country_code[1] = request->alpha2[1];
-		INFO("regulatory: HaLow country %c%c (initiator %d)",
-		     request->alpha2[0], request->alpha2[1], request->initiator);
 	}
 
 	nrc_cc[0] = request->alpha2[0];

@@ -167,7 +167,6 @@ struct nrc {
 	 * This CC should be followed "ISO 3166-1 alpha-2" code.
 	 */
 	char alpha2[2];
-	bool reg_locked;	/* hint taken or STA linked */
 
 	/* Per-radio channel state (single radio — same for all VIFs) */
 	u8 frame_seqno;
