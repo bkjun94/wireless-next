@@ -271,7 +271,7 @@ void nrc_hif_free_skb(struct nrc_hif_device *hdev, struct sk_buff *skb)
 			return;
 		}
 
-		credit = DIV_ROUND_UP(skb->len, hdev->fw.info.buffer_size);
+		credit = DIV_ROUND_UP(skb->len, WIM_HIF_TX_SLOT_SIZE);
 		DBG_TX("%s ac:%d, pend:%d, credit:%d", __func__, ac,
 		       atomic_read(&hdev->credit.tx_pend[ac]), credit);
 		atomic_sub(credit, &hdev->credit.tx_pend[ac]);
@@ -611,8 +611,8 @@ int nrc_xmit_injected_frame(struct ieee80211_vif *vif,
 		nrc_skb_append_tx_info(hdev, (!!sta ? sta->aid : 0), skb, true);
 
 	/* Prepend a HIF and frame header */
-	hif = (void *)skb_push(skb, hdev->fw.info.tx_head_size);
-	memset(hif, 0, hdev->fw.info.tx_head_size);
+	hif = (void *)skb_push(skb, WIM_HIF_TX_HEAD_SIZE);
+	memset(hif, 0, WIM_HIF_TX_HEAD_SIZE);
 	hif->type = HIF_TYPE_FRAME;
 	hif->len = skb->len - sizeof(*hif);
 	hif->vifindex = hw_vifindex(vif);
@@ -631,7 +631,7 @@ int nrc_xmit_injected_frame(struct ieee80211_vif *vif,
 		return -EINVAL;
 	}
 
-	credit = DIV_ROUND_UP(skb->len, hdev->fw.info.buffer_size);
+	credit = DIV_ROUND_UP(skb->len, WIM_HIF_TX_SLOT_SIZE);
 	DBG_TX("%s ac:%d, pend:%d, credit:%d", __func__, fh->flags.tx.ac,
 	       atomic_read(&hdev->credit.tx_pend[fh->flags.tx.ac]), credit);
 	atomic_add(credit, &hdev->credit.tx_pend[fh->flags.tx.ac]);
@@ -713,8 +713,8 @@ int nrc_xmit_wlan_frame(s8 vif_index, u16 aid, struct sk_buff *skb)
 	extra_len = nrc_skb_append_tx_info(hdev, aid, skb, false);
 
 	/* Prepend a HIF and frame header */
-	hifh = (void *)skb_push(skb, hdev->fw.info.tx_head_size);
-	memset(hifh, 0, hdev->fw.info.tx_head_size);
+	hifh = (void *)skb_push(skb, WIM_HIF_TX_HEAD_SIZE);
+	memset(hifh, 0, WIM_HIF_TX_HEAD_SIZE);
 	hifh->type = HIF_TYPE_FRAME;
 	hifh->len = skb->len - sizeof(*hifh);
 	hifh->vifindex = vif_index;
@@ -755,7 +755,7 @@ int nrc_xmit_wlan_frame(s8 vif_index, u16 aid, struct sk_buff *skb)
 		return -EINVAL;
 	}
 
-	credit = DIV_ROUND_UP(skb->len, hdev->fw.info.buffer_size);
+	credit = DIV_ROUND_UP(skb->len, WIM_HIF_TX_SLOT_SIZE);
 	DBG_TX("%s ac:%d, pend:%d, credit:%d", __func__, fh->flags.tx.ac,
 	       atomic_read(&hdev->credit.tx_pend[fh->flags.tx.ac]), credit);
 	atomic_add(credit, &hdev->credit.tx_pend[fh->flags.tx.ac]);

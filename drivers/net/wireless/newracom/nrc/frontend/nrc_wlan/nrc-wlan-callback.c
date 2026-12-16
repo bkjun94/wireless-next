@@ -498,7 +498,7 @@ static int nrc_wlan_handle_free_skb(struct nrc_hal_event_data *event)
 		txi->flags |= IEEE80211_TX_STAT_ACK;
 
 	/* Peel out our headers */
-	skb_pull(skb, hdev->fw.info.tx_head_size);
+	skb_pull(skb, WIM_HIF_TX_HEAD_SIZE);
 
 	ieee80211_tx_status_irqsafe(nw->hw, skb);
 

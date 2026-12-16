@@ -28,6 +28,21 @@
 #define WIM_MAX_SIZE (WIM_HEAD_SIZE + WIM_MAX_DATA_SIZE + WIM_MAX_TLV_SIZE + 22)
 #define WIM_MAX_TLV_SCAN_IE (512)
 
+/*
+ * HIF framing shared by the FW and the host (TX: host to FW, RX: FW to host).
+ * TX head: hif_hdr + frame_hdr in front of every frame the host sends.
+ * RX head: hif_hdr + frame_hdr + sigS1g + rxInfo in front of every frame the
+ * FW sends; the MAC header follows.
+ * Slot sizes: CSPI chunk sizes, N_RX_CHUNK / N_TX_CHUNK in the FW
+ * (hal/nrc7394/hal_cspi.c checks them at build time). The TX slot is also
+ * the unit of TX credit.
+ */
+#define WIM_HIF_TX_HEAD_SIZE (sizeof(struct hif_hdr) + sizeof(struct frame_hdr))
+#define WIM_HIF_RX_HEAD_SIZE \
+	(WIM_HIF_TX_HEAD_SIZE + sizeof(struct sigS1g) + sizeof(struct rxInfo))
+#define WIM_HIF_TX_SLOT_SIZE (456)
+#define WIM_HIF_RX_SLOT_SIZE (492)
+
 #ifndef __packed
 #define __packed __attribute__((__packed__))
 #endif

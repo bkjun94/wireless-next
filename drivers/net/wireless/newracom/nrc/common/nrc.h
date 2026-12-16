@@ -63,10 +63,7 @@ struct fwinfo_t {
 	uint32_t ready;
 	uint32_t version;
 	uint16_t chip_rev_num;
-	uint32_t tx_head_size;
-	uint32_t rx_head_size;
 	uint32_t payload_align;
-	uint32_t buffer_size;
 	uint16_t hw_version;
 	uint16_t api_ver; /* WIM API version reported by the FW */
 	uint16_t cmd_max; /* FW's WIM_CMD_MAX: commands below it are known */

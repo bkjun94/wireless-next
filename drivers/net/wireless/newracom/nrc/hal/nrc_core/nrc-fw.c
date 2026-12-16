@@ -1101,28 +1101,14 @@ static int fw_on_ready(struct sk_buff *skb)
 		return -EINVAL;
 	}
 
-	/* Reject an rx_head_size shorter than the HIF and frame headers */
-	if (ready->v.rx_head_size < sizeof(struct hif) + sizeof(struct frame_hdr)) {
-		NRC_HAL_DROP_INC(fw_ready_bad);
-		ERR_FW("FW ready rx_head_size %u too small, rejected",
-		       ready->v.rx_head_size);
-		NRC_SKB_TRACK_WIM_FREE(hdev, skb, wim->cmd, wim->event, true,
-				       false);
-		return -EINVAL;
-	}
-
 	/* Store FW info */
 	hdev->fw.info.ready = NRC_FW_ACTIVE;
 	hdev->fw.info.version = ready->v.version;
-	hdev->fw.info.rx_head_size = ready->v.rx_head_size;
-	hdev->fw.info.tx_head_size = ready->v.tx_head_size;
 	hdev->fw.info.payload_align = ready->v.payload_align;
-	hdev->fw.info.buffer_size = ready->v.buffer_size;
 	hdev->fw.info.hw_version = ready->v.hw_version;
 
-	INFO("FW hw_version=%d, version=0x%08X, buffer_size=%d",
-	     hdev->fw.info.hw_version, hdev->fw.info.version,
-	     hdev->fw.info.buffer_size);
+	INFO("FW hw_version=%d, version=0x%08X",
+	     hdev->fw.info.hw_version, hdev->fw.info.version);
 
 	if (hdev->chip_id == 0x7394) {
 		hdev->fw.info.chip_rev_num =

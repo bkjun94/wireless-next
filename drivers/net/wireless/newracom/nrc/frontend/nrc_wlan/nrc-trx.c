@@ -873,15 +873,18 @@ static void nrc_mac_rx_h_status(struct nrc *nw, struct sk_buff *skb)
 	struct frame_hdr *fh;
 	struct ieee80211_rx_status *status = IEEE80211_SKB_RXCB(skb);
 	struct ieee80211_hdr *mh;
-	uint8_t mcs, bw = 0;
+	struct sigS1g *sig;
+	struct rxInfo *rxi;
+	bool one_m;
+	uint8_t mcs, bw;
 	unsigned int mpdu_len;
 
 	fh = (void *)skb->data; /* frame header */
-	mh = (void *)(skb->data + (nw->hdev->fw.info.rx_head_size -
+	mh = (void *)(skb->data + (WIM_HIF_RX_HEAD_SIZE -
 				   sizeof(struct hif)));
 
 	/* nrc_mac_rx has already checked skb->len against the frame header */
-	mpdu_len = skb->len - (nw->hdev->fw.info.rx_head_size - sizeof(struct hif));
+	mpdu_len = skb->len - (WIM_HIF_RX_HEAD_SIZE - sizeof(struct hif));
 
 	memset(status, 0, sizeof(*status));
 
@@ -904,23 +907,14 @@ static void nrc_mac_rx_h_status(struct nrc *nw, struct sk_buff *skb)
 
 	/* Modulation of this frame, from the S1G SIG the firmware puts between
 	 * the frame header and the MAC header (the monitor path parses the
-	 * same field for radiotap). Only read it when the header really is
-	 * that long; 0xff means "unknown" and leaves the stored value alone.
+	 * same field for radiotap). WIM_HIF_RX_HEAD_SIZE always carries it.
 	 */
-	mcs = 0xff;
-	if (nw->hdev->fw.info.rx_head_size - sizeof(struct hif) >=
-	    sizeof(struct frame_hdr) + sizeof(struct sigS1g) +
-		    sizeof(struct rxInfo)) {
-		struct sigS1g *sig = (void *)(skb->data +
-					      sizeof(struct frame_hdr));
-		struct rxInfo *rxi = (void *)(sig + 1);
-		bool one_m = rxi->bandwidth == WIM_BW_1M ||
-			     (rxi->bandwidth == WIM_BW_2M &&
-			      rxi->format == WIM_S1G_DUP_1M);
-
-		mcs = one_m ? sig->flags.s1g1M.mcs : sig->flags.s1gShort.mcs;
-		bw = rxi->bandwidth;
-	}
+	sig = (void *)(skb->data + sizeof(struct frame_hdr));
+	rxi = (void *)(sig + 1);
+	one_m = rxi->bandwidth == WIM_BW_1M ||
+		(rxi->bandwidth == WIM_BW_2M && rxi->format == WIM_S1G_DUP_1M);
+	mcs = one_m ? sig->flags.s1g1M.mcs : sig->flags.s1gShort.mcs;
+	bw = rxi->bandwidth;
 
 	/* per-station signal and rate: mesh metric, debugfs, cli_app show signal */
 	if (mpdu_len >= NRC_RX_ADDR2_END)
@@ -1252,7 +1246,7 @@ int nrc_mac_rx(struct nrc *nw, struct sk_buff *skb)
 	}
 
 	/* Drop a frame too short for its headers before anything parses it */
-	if (nrc_mac_rx_too_short(skb->len, nw->hdev->fw.info.rx_head_size - sizeof(struct hif),
+	if (nrc_mac_rx_too_short(skb->len, WIM_HIF_RX_HEAD_SIZE - sizeof(struct hif),
 				 nw->promisc)) {
 		atomic_inc(&nw->drops.rx_short);
 		pr_warn_ratelimited("nrc: drop short rx frame (len=%u)\n",
@@ -1270,7 +1264,7 @@ int nrc_mac_rx(struct nrc *nw, struct sk_buff *skb)
 
 
 	/* Peel off frame header */
-	skb_pull(skb, nw->hdev->fw.info.rx_head_size - sizeof(struct hif));
+	skb_pull(skb, WIM_HIF_RX_HEAD_SIZE - sizeof(struct hif));
 	mh = (void *)skb->data;
 	fc = mh->frame_control;
 	now = ktime_to_us(ktime_get_real());
@@ -1851,7 +1845,7 @@ static uint32_t nrc_ampdu_mon_get_ref_id(struct nrc *nw, struct sk_buff *skb)
 	MON_STA_T *m_sta;
 
 	struct ieee80211_hdr *mh;
-	mh = (void *)(skb->data + nw->hdev->fw.info.rx_head_size -
+	mh = (void *)(skb->data + WIM_HIF_RX_HEAD_SIZE -
 		      sizeof(struct hif));
 
 	sig_s1g = (void *)(skb->data + sizeof(struct frame_hdr));
@@ -2088,7 +2082,7 @@ static void nrc_add_rx_s1g_radiotap_header(struct nrc *nw, struct sk_buff *skb)
 						  (rxi->rcpi << 8));
 	}
 
-	skb_pull(skb, nw->hdev->fw.info.rx_head_size - sizeof(struct hif));
+	skb_pull(skb, WIM_HIF_RX_HEAD_SIZE - sizeof(struct hif));
 
 	if (ndp_ind) {
 		prt_hdr_ndp = (struct nrc_radiotap_hdr_ndp *)skb_push(

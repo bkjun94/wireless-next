@@ -117,8 +117,8 @@ static inline const char *nrc_drv_state_str(enum NRC_DRV_STATE state)
  */
 #define TX_SLOT			0
 #define RX_SLOT			1
-#define TX_SLOT_SIZE		456
-#define RX_SLOT_SIZE		492
+#define TX_SLOT_SIZE		WIM_HIF_TX_SLOT_SIZE	/* nrc-wim-types.h */
+#define RX_SLOT_SIZE		WIM_HIF_RX_SLOT_SIZE	/* nrc-wim-types.h */
 
 /* TX slots the target grants at most: the NRC7394 firmware arms no more
  * than 32 RX descriptors (RXQUE_MAX; the 5291-family firmware arms 16),
