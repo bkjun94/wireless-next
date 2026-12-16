@@ -87,6 +87,34 @@ static void nrc_wim_wlan_add_mac_addr(struct sk_buff *skb, u8 *addr)
  * ===========================================================================
  */
 
+/* Turn the FW's WIM_STA_CMD_ADD result into an errno for sta_state */
+static int sta_add_errno(struct ieee80211_sta *sta, int ret)
+{
+	const char *why;
+	int err;
+
+	switch (ret) {
+	case 0:
+		return 0;
+	case WIM_RETURN_STA_NO_ROOM:
+		why = "no room in the FW (MAX_STA or heap)";
+		err = -ENOBUFS;
+		break;
+	case WIM_RETURN_STA_BAD_AID:
+		why = "aid out of the FW's range";
+		err = -EINVAL;
+		break;
+	default:
+		why = "no result from the FW";
+		err = ret < 0 ? ret : -EIO;
+		break;
+	}
+
+	ERR_WLAN("STA %pM aid %u not added: %s (%d)", sta->addr, sta->aid, why,
+		 ret);
+	return err;
+}
+
 int nrc_wim_wlan_change_sta(struct ieee80211_vif *vif,
 			    struct ieee80211_sta *sta, u8 cmd, bool sleep,
 			    gfp_t gfp)
@@ -118,6 +146,11 @@ int nrc_wim_wlan_change_sta(struct ieee80211_vif *vif,
 	p->sleep = sleep;
 	ether_addr_copy(p->addr, sta->addr);
 	p->aid = sta->aid;
+
+	/* Only ADD can fail in the FW, and the association must fail with it */
+	if (cmd == WIM_STA_CMD_ADD)
+		return sta_add_errno(sta, wim_send_sync_ret(
+					     skb, WIM_RESP_TIMEOUT * 10));
 
 	return nrc_hal_ops_wim_send(skb, gfp);
 }

@@ -2723,11 +2723,16 @@ static int nrc_mac_sta_add(struct ieee80211_hw *hw, struct ieee80211_vif *vif,
 			   struct ieee80211_sta *sta)
 {
 	struct nrc *nw = hw->priv;
+	int ret;
 	int i;
 
 	DBG_MAC("%s", __func__);
 	nrc_stats_add(sta->addr, 16);
-	nrc_wim_wlan_change_sta(vif, sta, WIM_STA_CMD_ADD, 0, GFP_KERNEL);
+	ret = nrc_wim_wlan_change_sta(vif, sta, WIM_STA_CMD_ADD, 0, GFP_KERNEL);
+	if (ret) {
+		nrc_stats_del(sta->addr);
+		return ret;
+	}
 
 	/* Initialize txq driver data.
 	 * Assumptions are:
@@ -3123,8 +3128,15 @@ static int nrc_mac_sta_state(struct ieee80211_hw *hw, struct ieee80211_vif *vif,
 		spin_unlock_irqrestore(&i_vif->preassoc_sta_lock, flags);
 	} else if (state_changed(NONE, AUTH)) {
 	} else if (state_changed(AUTH, ASSOC)) {
+		int ret;
+
 		i_sta->vif = vif;
-		nrc_mac_sta_add(hw, vif, sta);
+		ret = nrc_mac_sta_add(hw, vif, sta);
+		if (ret) {
+			/* The FW has no entry: stay in AUTH so hostapd refuses */
+			i_sta->state = old_state;
+			return ret;
+		}
 
 	} else if (state_changed(ASSOC, AUTH)) {
 		int i;

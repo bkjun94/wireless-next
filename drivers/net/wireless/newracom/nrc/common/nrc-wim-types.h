@@ -966,6 +966,13 @@ struct wim_sta_param {
 	uint32_t flags;
 };
 
+/*
+ * WIM_TLV_RETURN values in the FW's response to WIM_STA_CMD_ADD, the only
+ * STA command the host waits on. 0 means the FW added the STA.
+ */
+#define WIM_RETURN_STA_BAD_AID	(-1101)	/* aid is 0 or above MAX_STA */
+#define WIM_RETURN_STA_NO_ROOM	(-1102)	/* MAX_STA reached or out of heap */
+
 struct wim_sta_txpwr_param {
 	uint8_t addr[6];
 	uint8_t txpwr;	/* dBm, 0: no limit */
