@@ -61,9 +61,7 @@ enum NRC_AMPDU_MODE {
 struct fwinfo_t {
 	enum NRC_FW_STATE state; /* HW state from EIRQ_STATUS */
 	uint32_t ready;
-	uint32_t version;
 	uint16_t chip_rev_num;
-	uint32_t payload_align;
 	uint16_t hw_version;
 	uint16_t api_ver; /* WIM API version reported by the FW */
 	uint16_t cmd_max; /* FW's WIM_CMD_MAX: commands below it are known */
@@ -88,7 +86,6 @@ struct vif_capabilities {
 struct nrc_capabilities {
 	uint64_t cap_mask;
 	uint32_t bss_max_idle;
-	uint8_t max_vif;
 	struct vif_capabilities vif_caps[NR_NRC_VIF];
 };
 

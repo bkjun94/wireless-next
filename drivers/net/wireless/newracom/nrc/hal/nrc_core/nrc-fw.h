@@ -15,7 +15,7 @@
 #define XIP_FRAG_BYTES (XIP_CHUNK_SIZE - 16)
 
 /* WIM API versions this driver works with; the FW reports WIM_API_PROTO_VER */
-#define NRC_WIM_API_MIN 1
+#define NRC_WIM_API_MIN 2
 #define NRC_WIM_API_MAX WIM_API_PROTO_VER
 
 struct fw_frag_hdr {

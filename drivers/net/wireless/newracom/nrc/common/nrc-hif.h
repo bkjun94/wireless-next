@@ -621,11 +621,11 @@ struct hif {
  * nrc_mac_is_s1g - Check if device supports S1G mode
  * @hdev: HIF device structure
  *
- * Return: true if S1G mode is supported, false otherwise
+ * Return: always true - every supported FW is S1G (no 11n FW)
  */
 static inline bool nrc_mac_is_s1g(struct nrc_hif_device *hdev)
 {
-	return (hdev->fw.info.version != WIM_SYSTEM_VER_11N);
+	return true;
 }
 
 /**

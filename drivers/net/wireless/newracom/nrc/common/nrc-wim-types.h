@@ -660,11 +660,6 @@ struct wim_scan_bssid {
 		struct x##_param v;   \
 	} __packed
 
-#define WIM_SYSTEM_VER_11N (1)
-#define WIM_SYSTEM_VER_11AH_1ST (2)
-#define WIM_SYSTEM_VER_11AH_2ND (3)
-#define WIM_SYSTEM_VER_11AH_3RD (4)
-
 enum wim_system_cap {
 	WIM_SYSTEM_CAP_USF = BIT(0),
 	WIM_SYSTEM_CAP_HWSEC = BIT(1),
@@ -674,32 +669,37 @@ enum wim_system_cap {
 	WIM_SYSTEM_CAP_MULTI_VIF = BIT(5),
 	WIM_SYSTEM_CAP_HYBRIDSEC = BIT(6), //PTK:HW, GTK:SW
 	WIM_SYSTEM_CAP_STA_TXPWR = BIT(7), //per-STA TX power cap
+	WIM_SYSTEM_CAP_EXT_LNA = BIT(8), //external LNA: RSSI compensation
 };
 
 struct wim_vif_cap_param {
 	uint64_t cap;
 } __packed;
 
+/* Feature bits only; values go to wim_limit_param */
 struct wim_cap_param {
 	uint64_t cap;
-	uint16_t listen_interval;
-	uint16_t bss_max_idle;
-	uint16_t max_vif;
 	struct wim_vif_cap_param vif_caps[NR_NRC_VIF];
 } __packed;
 
+/* Limits of this FW build, for the host to advertise and enforce */
+struct wim_limit_param {
+	uint16_t max_sta;		/* AP: STAs the FW accepts */
+	uint8_t wowlan_n_patterns;	/* 0: no WoWLAN pattern support */
+	uint8_t reserved;
+} __packed;
+
+/*
+ * HIF head and slot sizes are WIM_HIF_* constants, not READY fields.
+ * The FW is always S1G; WoWLAN, STA and VIF limits are in limit / cap.
+ */
 struct wim_ready_param {
-	uint16_t version;
 	uint16_t chip_rev_num;
-	uint32_t tx_head_size;
-	uint32_t rx_head_size;
-	uint32_t payload_align;
-	uint32_t buffer_size;
+	uint16_t hw_version;
 	uint8_t macaddr[NR_NRC_VIF][ETH_ALEN];
 	bool has_macaddr[NR_NRC_VIF];
-	uint16_t hw_version;
 	struct wim_cap_param cap;
-	int8_t lna_offset;
+	struct wim_limit_param limit;
 } __packed;
 WIM_DECLARE(wim_ready);
 
@@ -712,7 +712,7 @@ WIM_DECLARE(wim_ready);
  * n = (tlv len - sizeof(struct wim_api_ver_param)) /
  *     sizeof(struct wim_tlv_ver).
  */
-#define WIM_API_PROTO_VER	(1)
+#define WIM_API_PROTO_VER	(2)
 
 struct wim_tlv_ver {
 	uint16_t tlv_id;

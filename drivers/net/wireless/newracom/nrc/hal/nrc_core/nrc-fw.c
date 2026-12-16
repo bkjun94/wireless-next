@@ -1103,12 +1103,9 @@ static int fw_on_ready(struct sk_buff *skb)
 
 	/* Store FW info */
 	hdev->fw.info.ready = NRC_FW_ACTIVE;
-	hdev->fw.info.version = ready->v.version;
-	hdev->fw.info.payload_align = ready->v.payload_align;
 	hdev->fw.info.hw_version = ready->v.hw_version;
 
-	INFO("FW hw_version=%d, version=0x%08X",
-	     hdev->fw.info.hw_version, hdev->fw.info.version);
+	INFO("FW hw_version=%d", hdev->fw.info.hw_version);
 
 	if (hdev->chip_id == 0x7394) {
 		hdev->fw.info.chip_rev_num =
@@ -1117,13 +1114,10 @@ static int fw_on_ready(struct sk_buff *skb)
 
 	/* Store capabilities */
 	hdev->cap.cap_mask = ready->v.cap.cap;
-	hdev->cap.bss_max_idle = ready->v.cap.bss_max_idle;
-	/* vif_caps[] on both sides holds NR_NRC_VIF entries; clamp fw value */
-	hdev->cap.max_vif = min_t(u16, ready->v.cap.max_vif, NR_NRC_VIF);
 
 	/* Log FW ready with key info */
-	DBG_FW("ready: ver=0x%08X, hw_ver=%d, cap=0x%llx", ready->v.version,
-	       ready->v.hw_version, ready->v.cap.cap);
+	DBG_FW("ready: hw_ver=%d, cap=0x%llx", ready->v.hw_version,
+	       ready->v.cap.cap);
 
 	/* Setup MAC addresses */
 	if (fw_has_macaddr_param(hdev, hdev->mac_addr[0].addr)) {
@@ -1138,7 +1132,7 @@ static int fw_on_ready(struct sk_buff *skb)
 	}
 
 	/* Setup VIF capabilities */
-	for (i = 0; i < hdev->cap.max_vif; i++) {
+	for (i = 0; i < NR_NRC_VIF; i++) {
 		hdev->cap.vif_caps[i].cap_mask = ready->v.cap.vif_caps[i].cap;
 		if (hdev->params->sw_enc == WIM_ENCDEC_HYBRID) {
 			hdev->cap.vif_caps[i].cap_mask |=
@@ -1148,9 +1142,7 @@ static int fw_on_ready(struct sk_buff *skb)
 		}
 	}
 
-	if (hdev->chip_id == 0x7394) {
-		hdev->fw.use_ext_lna = (ready->v.lna_offset < -10) ? 1 : 0;
-	}
+	hdev->fw.use_ext_lna = !!(ready->v.cap.cap & WIM_SYSTEM_CAP_EXT_LNA);
 
 	/* Override with insmod parameters */
 	if (nrc_mac_is_s1g(hdev)) {
