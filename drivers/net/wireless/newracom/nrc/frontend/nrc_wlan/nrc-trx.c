@@ -163,7 +163,8 @@ static bool nrc_is_valid_vif(struct nrc *nw, struct ieee80211_vif *vif)
 {
 	u8 i;
 	for (i = 0; i < ARRAY_SIZE(nw->vif); i++) {
-		if (vif == nw->vif[i])
+		/* Injected frame may have no vif: never match an empty slot. */
+		if (vif && vif == nw->vif[i])
 			return true;
 	}
 	DBG_MAC("[%s] Invallid vif", __func__);
