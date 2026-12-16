@@ -841,11 +841,6 @@ struct wim_scan_channel {
 	struct wim_channel_width_param width;
 };
 
-struct wim_scan_preq_ies {
-	uint8_t ies_len;
-	uint8_t *ies;
-} __packed;
-
 struct wim_scan_param {
 	uint8_t mac_addr[6];
 	uint8_t mac_addr_mask[6];
@@ -858,7 +853,6 @@ struct wim_scan_param {
 	struct wim_scan_bssid bssid[WIM_MAX_SCAN_BSSID];
 	uint16_t channel[WIM_MAX_SCAN_CHANNEL];
 	struct wim_scan_channel s1g_channel[WIM_MAX_SCAN_CHANNEL];
-	struct wim_scan_preq_ies preq_ies;
 } __packed;
 
 struct wim_scan_match {
