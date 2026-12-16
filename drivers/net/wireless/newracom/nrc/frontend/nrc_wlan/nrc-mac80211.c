@@ -258,9 +258,15 @@ static const u32 nrc_cipher_supported[] = {
 	WLAN_CIPHER_SUITE_AES_CMAC,
 };
 
+/*
+ * At most one STA VIF: the FW keeps a single STA association context, so
+ * STA+STA is not supported. mac80211 refuses to bring up the second STA.
+ */
 static const struct ieee80211_iface_limit if_limits_multi[] = {
+	{.max = 1,
+	 .types = BIT(NL80211_IFTYPE_STATION)},
 	{.max = 2,
-	 .types = BIT(NL80211_IFTYPE_STATION) |
+	 .types =
 #ifdef CONFIG_MAC80211_MESH
 		  BIT(NL80211_IFTYPE_MESH_POINT) |
 #endif
