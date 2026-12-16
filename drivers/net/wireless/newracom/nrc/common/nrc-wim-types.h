@@ -495,6 +495,16 @@ struct wim_hdr {
 	uint8_t n_tlvs;
 } __packed;
 
+/*
+ * WIM_TLV_RETURN values the FW sends when it could not run a command at
+ * all, as opposed to the result a command handler returns (0, 0xDEAD, ...).
+ * The response carries the request's cmd and seq_no. nrc_wim_send_sync()
+ * turns these into an errno for every caller that waits for a response.
+ */
+#define WIM_RETURN_NO_HANDLER	(-1001)	/* the FW has no handler (feature not built) */
+#define WIM_RETURN_BAD_CMD	(-1002)	/* cmd >= the FW's WIM_CMD_MAX */
+#define WIM_RETURN_BAD_TLV	(-1003)	/* the TLVs could not be parsed */
+
 #define NRC_TLV_HDR_LEN (4)
 struct nrc_tlv_hdr {
 	uint16_t type;

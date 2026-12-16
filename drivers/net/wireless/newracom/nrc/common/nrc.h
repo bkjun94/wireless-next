@@ -124,6 +124,7 @@ struct wim_response {
 	struct completion work;
 	struct sk_buff *skb;
 	bool waiting; /* a request waits for the response of this cmd */
+	u8 seqno; /* seqno of the waiting request */
 };
 
 struct nrc {

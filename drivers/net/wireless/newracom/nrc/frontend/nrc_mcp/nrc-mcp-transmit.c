@@ -149,10 +149,10 @@ int nrc_mcp_process_wim_request_wait(int request_id, int resp_id, int cmd,
 		return 0;
 	}
 
-	LOG_ERR("WIM request timeout or failed for channel %s",
-		nrc_mcp_channel_id_to_str(request_id));
+	LOG_ERR("WIM request timeout or failed for channel %s err %d",
+		nrc_mcp_channel_id_to_str(request_id), ret);
 
-	return -ETIMEDOUT;
+	return ret ? ret : -ETIMEDOUT;
 }
 
 /**

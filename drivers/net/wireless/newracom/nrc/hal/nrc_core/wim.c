@@ -304,6 +304,72 @@ bool nrc_wim_reset_hif_tx(struct nrc_hif_device *hdev)
 	return (ret == 0);
 }
 
+/*
+ * wim_resp_code - The code of a response whose first TLV is a 4-byte
+ * WIM_TLV_RETURN, or 0 for any other response.
+ */
+static s32 wim_resp_code(struct sk_buff *resp)
+{
+	struct wim *wim = (struct wim *)resp->data;
+	s32 code;
+
+	if (resp->len < sizeof(*wim) || wim->n_tlvs < 1 ||
+	    !nrc_wim_tlv_get_exact((struct wim_tlv *)(wim + 1),
+				   resp->data + resp->len, WIM_TLV_RETURN,
+				   &code, sizeof(code)))
+		return 0;
+
+	return code;
+}
+
+/* A response the FW sends when it could not run the command at all */
+static bool wim_resp_is_not_run(struct sk_buff *resp)
+{
+	switch (wim_resp_code(resp)) {
+	case WIM_RETURN_NO_HANDLER:
+	case WIM_RETURN_BAD_CMD:
+	case WIM_RETURN_BAD_TLV:
+		return true;
+	default:
+		return false;
+	}
+}
+
+/*
+ * wim_resp_not_run - Check for a response the FW sends when it could not
+ * run the command at all (see WIM_RETURN_* in nrc-wim-types.h).
+ *
+ * Such a response holds only WIM_TLV_RETURN, which callers would otherwise
+ * read as their own result or data.
+ *
+ * Return: 0 if the FW ran the command, a negative errno if it did not.
+ */
+static int wim_resp_not_run(struct sk_buff *resp, u16 cmd)
+{
+	const char *why;
+	int err;
+
+	switch (wim_resp_code(resp)) {
+	case WIM_RETURN_NO_HANDLER:
+		why = "not built into the FW";
+		err = -EOPNOTSUPP;
+		break;
+	case WIM_RETURN_BAD_CMD:
+		why = "unknown to the FW";
+		err = -EOPNOTSUPP;
+		break;
+	case WIM_RETURN_BAD_TLV:
+		why = "TLVs rejected by the FW";
+		err = -EINVAL;
+		break;
+	default:
+		return 0;
+	}
+
+	ERR_WIM("cmd %d(%s) not run: %s", cmd, nrc_wim_cmd_str(cmd), why);
+	return err;
+}
+
 /**
  * nrc_wim_cleanup_pending_responses - Clean up all pending WIM responses
  * @hdev: HIF device
@@ -427,7 +493,7 @@ int nrc_wim_response_handler(struct sk_buff *skb)
 	struct nrc_hif_device *hdev = nrc_hal_core_get_hdev();
 	struct wim_response *r;
 	struct wim *wim;
-	bool stored;
+	bool stored, not_run;
 
 	if (!hdev || !skb) {
 		ERR_WIM("Invalid parameters for WIM response handler");
@@ -446,9 +512,15 @@ int nrc_wim_response_handler(struct sk_buff *skb)
 	}
 
 	r = &hdev->wim_resp[wim->cmd];
+	/*
+	 * Only a not-run response carries its request's seqno (others carry
+	 * 0): one for another request of this cmd, sent without waiting or
+	 * timed out, must not end this wait.
+	 */
+	not_run = wim_resp_is_not_run(skb);
 	spin_lock(&r->lock);
 	/* The first response goes to the waiting request, which takes it */
-	stored = r->waiting;
+	stored = r->waiting && (!not_run || wim->seqno == r->seqno);
 	if (stored) {
 		r->waiting = false;
 		r->skb = skb;
@@ -457,11 +529,16 @@ int nrc_wim_response_handler(struct sk_buff *skb)
 	spin_unlock(&r->lock);
 
 	if (!stored) {
-		/* No request waits: sent with nrc_wim_send(), timed out, or a
-		 * duplicate response. The caller frees the SKB.
+		/* No request waits for it: sent with nrc_wim_send(), timed out,
+		 * a duplicate response, or a not-run response for another
+		 * seqno. The caller frees the SKB.
 		 */
-		DBG_WIM("[RX] No completion waiter for wim[%d] (%s), SKB will be freed by caller",
-			wim->cmd, nrc_wim_cmd_str(wim->cmd));
+		if (not_run)
+			DBG_WIM("[RX] not-run response seq %u for wim[%d] (%s) dropped",
+				wim->seqno, wim->cmd, nrc_wim_cmd_str(wim->cmd));
+		else
+			DBG_WIM("[RX] No completion waiter for wim[%d] (%s), SKB will be freed by caller",
+				wim->cmd, nrc_wim_cmd_str(wim->cmd));
 		return 0;
 	}
 	return 1; /* SKB stored, caller should NOT free */
@@ -683,9 +760,12 @@ int nrc_wim_send(struct sk_buff *skb, gfp_t gfp)
  * That keeps concurrent requests of one command apart, but not a request from
  * a late reply: a reply that arrives after its request timed out is taken by
  * the next request of the same command, whose own reply is then dropped.
+ * A not-run reply is the exception: it carries the request's seqno and goes
+ * only to that request.
  *
  * Return: 0 on success, -EINVAL (bad request, no or bad response), -ENOMEM,
- *         -EIO (TX enqueue failed) or -ETIMEDOUT.
+ *         -EIO (TX enqueue failed), -ETIMEDOUT, or -EOPNOTSUPP / -EINVAL
+ *         when the FW could not run the command.
  */
 int nrc_wim_send_sync(struct sk_buff *skb, int timeout, bool use_mcp_path,
 		      struct sk_buff **skb_resp)
@@ -721,6 +801,7 @@ int nrc_wim_send_sync(struct sk_buff *skb, int timeout, bool use_mcp_path,
 	spin_lock(&r->lock);
 	reinit_completion(&r->work);
 	r->waiting = true;
+	r->seqno = ((struct wim *)skb->data)->seqno;
 	spin_unlock(&r->lock);
 
 	ret = wim_xmit(hdev, skb, cmd, use_mcp_path, GFP_KERNEL);
@@ -767,9 +848,14 @@ int nrc_wim_send_sync(struct sk_buff *skb, int timeout, bool use_mcp_path,
 		goto out;
 	}
 
+	nrc_recovery_zero(hdev, NRC_RECOVERY_WIM_ERR);
+
+	ret = wim_resp_not_run(resp, cmd);
+	if (ret)
+		goto out;
+
 	NRC_SKB_TRACK_WIM_FREE(hdev, skb, cmd, 0, false, false);
 	*skb_resp = resp;
-	nrc_recovery_zero(hdev, NRC_RECOVERY_WIM_ERR);
 	return 0;
 
 out:

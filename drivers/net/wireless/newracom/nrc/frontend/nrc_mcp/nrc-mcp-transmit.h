@@ -33,6 +33,7 @@ const char *nrc_mcp_channel_id_to_str(int channel);
  * sending appropriate messages back to userspace via the response channel.
  *
  * Return: 0 on success (response received and forwarded), -ETIMEDOUT on timeout,
+ *         -EOPNOTSUPP / -EINVAL when the firmware could not run the command,
  *         -ENOMEM on allocation failure, -EMSGSIZE when the request is longer
  *         than the firmware takes (neither of the last two left the host)
  */
