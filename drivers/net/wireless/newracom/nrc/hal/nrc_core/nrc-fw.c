@@ -1190,11 +1190,66 @@ static int fw_on_ready(struct sk_buff *skb)
 	return 0;
 }
 
+static int fw_get_api_ver(struct nrc_hif_device *hdev)
+{
+	struct sk_buff *skb_req, *skb_resp;
+	struct wim_api_ver_param *p;
+	struct wim_tlv *tlv;
+	struct wim *wim;
+	int ret = 0;
+
+	skb_req = nrc_wim_alloc_skb(WIM_CMD_GET, tlv_len(0));
+	if (!skb_req)
+		return -ENOMEM;
+	nrc_wim_skb_add_tlv(skb_req, WIM_TLV_API_VER, 0, NULL);
+
+	ret = nrc_wim_send_sync(skb_req, (WIM_RESP_TIMEOUT * 70), false,
+				&skb_resp);
+	if (ret) {
+		ERR_FW("No WIM API version from FW (%d), FW older than this driver?",
+		       ret);
+		return ret;
+	}
+
+	wim = (struct wim *)skb_resp->data;
+	tlv = (struct wim_tlv *)(wim + 1);
+	if (skb_resp->len < sizeof(*wim) + sizeof(*tlv) ||
+	    tlv->t != WIM_TLV_API_VER || tlv->l < sizeof(*p) ||
+	    skb_resp->len < sizeof(*wim) + sizeof(*tlv) + tlv->l ||
+	    (tlv->l - sizeof(*p)) % sizeof(struct wim_tlv_ver)) {
+		ERR_FW("Bad WIM API version reply (skb len %u)", skb_resp->len);
+		ret = -EPROTO;
+		goto out;
+	}
+
+	p = (struct wim_api_ver_param *)tlv->v;
+	hdev->fw.info.api_ver = p->proto_ver;
+	hdev->fw.info.cmd_max = p->cmd_max;
+	hdev->fw.info.tlv_max = p->tlv_max;
+	if (p->proto_ver < NRC_WIM_API_MIN || p->proto_ver > NRC_WIM_API_MAX) {
+		ERR_FW("FW WIM API %u not supported, driver supports %u..%u",
+		       p->proto_ver, NRC_WIM_API_MIN, NRC_WIM_API_MAX);
+		ret = -EPROTO;
+		goto out;
+	}
+	INFO("FW WIM API %u (driver %u..%u), cmd_max %u, tlv_max %u",
+	     p->proto_ver, NRC_WIM_API_MIN, NRC_WIM_API_MAX, p->cmd_max,
+	     p->tlv_max);
+out:
+	NRC_SKB_TRACK_WIM_FREE(hdev, skb_resp, wim->cmd, wim->event, true,
+			       false);
+	return ret;
+}
+
 int nrc_fw_start(struct nrc_hif_device *hdev)
 {
 	struct sk_buff *skb_req, *skb_resp;
 	struct wim_drv_info_param *p;
 	int ret;
+
+	ret = fw_get_api_ver(hdev);
+	if (ret)
+		return ret;
 
 	skb_req = nrc_wim_alloc_skb(WIM_CMD_START,
 				    tlv_len(sizeof(struct wim_drv_info_param)));

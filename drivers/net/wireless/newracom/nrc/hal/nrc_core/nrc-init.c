@@ -237,7 +237,7 @@ skip_fw_download:
 
 	ret = nrc_fw_start(hdev);
 	if (ret) {
-		ERR_HIF("Failed to send WIM_CMD_START: %d", ret);
+		ERR_HIF("FW start failed: %d", ret);
 		nrc_hif_dump_slot_credit("NW_START_FAIL");
 		goto err_return;
 	}

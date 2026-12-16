@@ -268,6 +268,7 @@ enum WIM_TLV_ID {
 	WIM_TLV_DCS_CHANNEL = 96,
 	WIM_TLV_STA_TXPWR = 97,
 	WIM_TLV_RF_CAL_STATUS = 98,
+	WIM_TLV_API_VER = 99,
 	WIM_TLV_MAX,
 };
 
@@ -676,6 +677,31 @@ struct wim_ready_param {
 	int8_t lna_offset;
 } __packed;
 WIM_DECLARE(wim_ready);
+
+/*
+ * WIM API version, returned for WIM_CMD_GET with WIM_TLV_API_VER before
+ * WIM_CMD_START. proto_ver is checked against NRC_WIM_API_MIN..MAX.
+ * cmd_max / tlv_max are the FW's WIM_CMD_MAX / WIM_TLV_MAX: IDs below them
+ * are known to the FW (IDs are only ever appended).
+ * tlv_ver[] lists only TLVs whose version is not 1;
+ * n = (tlv len - sizeof(struct wim_api_ver_param)) /
+ *     sizeof(struct wim_tlv_ver).
+ */
+#define WIM_API_PROTO_VER	(1)
+
+struct wim_tlv_ver {
+	uint16_t tlv_id;
+	uint8_t ver;
+	uint8_t reserved;
+} __packed;
+
+struct wim_api_ver_param {
+	uint16_t proto_ver;
+	uint16_t cmd_max;
+	uint16_t tlv_max;
+	uint16_t reserved;
+	struct wim_tlv_ver tlv_ver[];
+} __packed;
 
 struct wim_credit_report_param {
 	uint8_t change_index;

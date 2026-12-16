@@ -68,7 +68,21 @@ struct fwinfo_t {
 	uint32_t payload_align;
 	uint32_t buffer_size;
 	uint16_t hw_version;
+	uint16_t api_ver; /* WIM API version reported by the FW */
+	uint16_t cmd_max; /* FW's WIM_CMD_MAX: commands below it are known */
+	uint16_t tlv_max; /* FW's WIM_TLV_MAX: TLVs below it are known */
 };
+
+/* Whether the FW knows a WIM command / TLV, before a feature sends it */
+static inline bool nrc_fw_has_cmd(const struct fwinfo_t *fw, uint16_t cmd)
+{
+	return cmd < fw->cmd_max;
+}
+
+static inline bool nrc_fw_has_tlv(const struct fwinfo_t *fw, uint16_t tlv)
+{
+	return tlv < fw->tlv_max;
+}
 
 struct vif_capabilities {
 	uint64_t cap_mask;
