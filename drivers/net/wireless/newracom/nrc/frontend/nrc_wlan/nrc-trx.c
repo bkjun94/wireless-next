@@ -843,6 +843,9 @@ static int tx_h_twt_assoc(struct nrc_trx_data *tx)
 		return 0;
 	}
 
+	if (!sta)
+		goto done;
+
 	len = sizeof(struct ieee80211_twt_setup_assoc_ie) + 8;
 	len += sizeof(struct ieee80211_twt_setup_vendor_ie);
 
