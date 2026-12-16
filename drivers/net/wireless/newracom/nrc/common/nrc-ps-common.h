@@ -195,7 +195,7 @@ typedef struct {
 	enum NRC_PS_STATE state;
 	/* woken on every PS state and driver state change (nrc_hal_ps_hold_awake) */
 	wait_queue_head_t state_wq;
-	/* modem sleep on, and mac80211's dynamic_ps_timeout (ms) */
+	/* modem sleep on, and the idle time before PS (ms, nrc_mac_ps_idle_ms()) */
 	bool modem_enabled;
 	int timeout;
 	/* SLEEPING state timeout detection */

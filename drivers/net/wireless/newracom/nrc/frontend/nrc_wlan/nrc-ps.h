@@ -17,9 +17,11 @@ int nrc_ps_set_mode(struct nrc *nw, enum NRC_PS_MODE mode, u64 timeout,
 		    enum NRC_PS_REASON reason);
 
 /*
- * Default PS timer timeout (ms) used when mac80211 has not configured
- * dynamic_ps_timeout (i.e. the value is 0).  Applies to:
- *   - Deep sleep auto-start after association (nrc_bss_handle_assoc)
+ * Idle time (ms) before power save, for deep sleep and modem sleep. It is
+ * set at build time: 6.0+ kernels never hand the user's power timeout
+ * (iwconfig power timeout) to the driver, so this is the idle time there.
+ * Before 6.0 the user's timeout wins and this replaces only mac80211's
+ * 100 ms default (nrc_mac_ps_idle_ms).
  */
 #define NRC_PS_DEFAULT_TIMEOUT_MS	3000
 

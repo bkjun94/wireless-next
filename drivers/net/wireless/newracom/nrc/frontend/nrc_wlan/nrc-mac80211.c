@@ -1885,26 +1885,82 @@ static void nrc_mac_add_tlv_channel(struct sk_buff *skb,
 				    &ch_param);
 }
 
+/* mac80211's dynamic PS timeout when the user set none (before 6.0) */
+#define NRC_MAC80211_DEF_PS_TIMEOUT_MS	100
+
+/**
+ * nrc_mac_ps_idle_ms - Idle time before power save
+ * @nw:       NRC driver state
+ * @vif:      the STA interface, or NULL
+ * @conf_set: true if mac80211 has just set hw->conf.dynamic_ps_timeout
+ *            (PS on, config() and BSS_CHANGED_PS paths); false at
+ *            association, where it still holds the last association's
+ *
+ * 6.0+ kernels (mac80211 28977e790b5d) never hand the user's power timeout
+ * to a SUPPORTS_DYNAMIC_PS driver, so it is NRC_PS_DEFAULT_TIMEOUT_MS, set at
+ * build time.
+ *
+ * Before 6.0 the user's timeout (iwconfig power timeout) applies: mac80211
+ * hands it over in hw->conf.dynamic_ps_timeout once the STA may sleep, and
+ * cfg80211 keeps it in wdev->ps_timeout (-1 until set; written only after
+ * the driver has been called with it). With none set mac80211 puts its own
+ * 100 ms there, after which a deep-sleep STA fell asleep right before the
+ * AP's buffered reply, so NRC_PS_DEFAULT_TIMEOUT_MS takes its place. A first
+ * timeout of exactly 100 ms is taken for that default until the next
+ * association. A timeout of 0 (no idle time) gets NRC_PS_DEFAULT_TIMEOUT_MS
+ * as well.
+ */
+static int nrc_mac_ps_idle_ms(struct nrc *nw, struct ieee80211_vif *vif,
+			      bool conf_set)
+{
+#if KERNEL_VERSION(6, 0, 0) > LINUX_VERSION_CODE
+	struct wireless_dev *wdev = vif ? ieee80211_vif_to_wdev(vif) : NULL;
+	int user = wdev ? wdev->ps_timeout : -1;
+	int ms = nw->hw->conf.dynamic_ps_timeout;
+
+	if (!conf_set)
+		ms = user;
+	else if (ms == NRC_MAC80211_DEF_PS_TIMEOUT_MS && user < 0)
+		ms = 0;
+	if (ms > 0)
+		return ms;
+#endif
+	return NRC_PS_DEFAULT_TIMEOUT_MS;
+}
+
+/* The VIF PS runs on: a single STA on vif 0 (nrc_ps_set_mode), else NULL */
+static struct ieee80211_vif *nrc_mac_ps_vif(struct nrc *nw)
+{
+	struct ieee80211_vif *vif = nw->vif[0];
+
+	return vif && vif->type == NL80211_IFTYPE_STATION ? vif : NULL;
+}
+
 /**
  * nrc_mac_apply_ps - Apply mac80211 PS state to the driver
  * @nw:         NRC driver state
+ * @vif:        the STA interface, or NULL
  * @ps_on:      true if mac80211 has PS enabled for this VIF
- * @timeout_ms: PS timeout in ms from hw->conf.dynamic_ps_timeout.
- *              0 = dynamic PS disabled ("stay awake indefinitely")
+ * @timeout_ms: hw->conf.dynamic_ps_timeout; only tells, with !ps_on, an
+ *              explicit PS disable (0)
  *
  * Single entry point for all mac80211-originated PS state changes.
  * Called from the config() path (IEEE80211_CONF_CHANGE_PS) and the
  * bss_info_changed() path (BSS_CHANGED_PS).
  *
  * Decision table:
- *   timeout=0              → stop timer, force wake (PS disabled)
- *   ps_on=true, timeout>0  → sync timeout, start dynamic PS timer
+ *   ps_on=false, timeout=0 → stop timer, force wake (PS disabled)
+ *   ps_on=true             → idle time, start dynamic PS timer
  *   ps_on=false, timeout>0 → stop timer, wake if currently asleep
+ *
+ * The idle time is the user's power timeout before 6.0 and
+ * NRC_PS_DEFAULT_TIMEOUT_MS otherwise (nrc_mac_ps_idle_ms()).
  *
  * Note: nrc_bss_handle_ps() early-returns for NRC_PS_NONE so this
  * function is only reached for modem-sleep mode from that path.
  */
-static void nrc_mac_apply_ps(struct nrc *nw, bool ps_on, int timeout_ms)
+static void nrc_mac_apply_ps(struct nrc *nw, struct ieee80211_vif *vif,
+			     bool ps_on, int timeout_ms)
 {
 	struct nrc_hif_device *hdev = nw->hdev;
 
@@ -1912,30 +1968,14 @@ static void nrc_mac_apply_ps(struct nrc *nw, bool ps_on, int timeout_ms)
 	    ps_on, timeout_ms, NRC_DRV_STATE_STR(hdev),
 	    atomic_read(&nw->scan_mode));
 
-	/*
-	 * timeout=0 semantics depend on ps_on:
-	 *   ps_on=false, timeout=0 → explicit PS disable; stop timer and wake.
-	 *   ps_on=true,  timeout=0 → "immediate sleep" (e.g. user ran
-	 *       iwconfig power timeout 0 then iw set power_save on).
-	 *       mac80211 sets timeout=0 meaning "no inactivity delay", not
-	 *       "disable PS".  Fall back to the driver default so PS is
-	 *       actually enabled.
-	 */
-	if (timeout_ms == 0) {
-		if (!ps_on) {
-			nw->hdev->ps.timeout = 0;
-			nrc_ps_dyn_stop(nw,
-					NRC_PS_REASON_MAC_CONFIG_PS_DISABLED);
-			return;
-		}
-		DBG(CAT(MAC) | CAT(PS),
-		    "apply_ps: timeout=0 + ps_on=true → using default %dms",
-		    NRC_PS_DEFAULT_TIMEOUT_MS);
-		timeout_ms = NRC_PS_DEFAULT_TIMEOUT_MS;
+	/* ps_on=false, timeout=0: explicit PS disable; stop timer and wake */
+	if (!ps_on && timeout_ms == 0) {
+		nw->hdev->ps.timeout = 0;
+		nrc_ps_dyn_stop(nw, NRC_PS_REASON_MAC_CONFIG_PS_DISABLED);
+		return;
 	}
 
-	/* Sync timeout from mac80211 */
-	nw->hdev->ps.timeout = timeout_ms;
+	nw->hdev->ps.timeout = nrc_mac_ps_idle_ms(nw, vif, ps_on);
 
 	/* Don't enter PS during scan */
 	if (atomic_read(&nw->scan_mode) == NRC_SCAN_MODE_ACTIVE_SCANNING ||
@@ -1964,19 +2004,23 @@ static void nrc_mac_apply_ps(struct nrc *nw, bool ps_on, int timeout_ms)
 static void nrc_mac_config_handle_ps(struct nrc *nw, struct ieee80211_hw *hw)
 {
 	bool ps_on = !!(hw->conf.flags & IEEE80211_CONF_PS);
+	struct ieee80211_vif *vif = nrc_mac_ps_vif(nw);
 
 	/*
-	 * Deep sleep is driver-managed: the timer is set from
-	 * nrc_bss_handle_assoc() and must not be cancelled by mac80211
-	 * reporting dynamic_ps_timeout=0 (which it always does for NRC
-	 * deep sleep because SUPPORTS_PS is not set).
+	 * Deep sleep is driver-managed: BSS_CHANGED_PS arms and stops the
+	 * timer (nrc_bss_handle_ps). Only a new idle time (iwconfig power
+	 * timeout, before 6.0) is taken here, for the next time the timer is
+	 * armed.
 	 */
 	if (nw->params->power_save >= NRC_PS_DEEPSLEEP_TIM) {
-		DBG_MAC("%s deep-sleep mode — skipping", __func__);
+		if (ps_on)
+			nw->hdev->ps.timeout = nrc_mac_ps_idle_ms(nw, vif, true);
+		DBG_MAC("%s deep-sleep mode: ps=%d timeout=%d ms", __func__,
+			ps_on, nw->hdev->ps.timeout);
 		return;
 	}
 
-	nrc_mac_apply_ps(nw, ps_on, hw->conf.dynamic_ps_timeout);
+	nrc_mac_apply_ps(nw, vif, ps_on, hw->conf.dynamic_ps_timeout);
 }
 
 static void nrc_mac_config_handle_idle(struct nrc *nw, struct ieee80211_hw *hw)
@@ -2185,22 +2229,22 @@ static void nrc_bss_handle_assoc(struct ieee80211_hw *hw,
 		spin_unlock_bh(&nw->vif_lock);
 
 		/*
-		 * Auto-start PS timer for deep sleep modes.  NRC deep sleep
-		 * is driver-managed and mac80211 may never set
-		 * dynamic_ps_timeout (leaving it 0).  Fall back to
-		 * NRC_PS_DEFAULT_TIMEOUT_MS so deep sleep starts after
-		 * association regardless.
+		 * Deep sleep idle time: the user's power timeout before 6.0,
+		 * else NRC_PS_DEFAULT_TIMEOUT_MS.  Not taken from
+		 * hw->conf.dynamic_ps_timeout: mac80211 sets it only once the
+		 * STA is authorized, so it still holds the last association's
+		 * (its 100 ms default made a reassociated STA fall asleep
+		 * right before the AP's buffered reply).
 		 * Do NOT write hw->conf.dynamic_ps_timeout — that belongs to
-		 * mac80211.
+		 * mac80211.  The timer is not armed yet: the STA stays awake
+		 * for the EAPOL frames until BSS_CHANGED_PS allows PS
+		 * (nrc_bss_handle_ps).
 		 */
 		if (nw->params->power_save >= NRC_PS_DEEPSLEEP_TIM) {
 			nw->hdev->ps.timeout =
-				hw->conf.dynamic_ps_timeout > 0 ?
-					hw->conf.dynamic_ps_timeout :
-					NRC_PS_DEFAULT_TIMEOUT_MS;
-			DBG_MAC("[BSS_CHANGED_ASSOC] Auto PS start (mode=%d), timeout=%d ms",
+				nrc_mac_ps_idle_ms(nw, vif, false);
+			DBG_MAC("[BSS_CHANGED_ASSOC] deep sleep (mode=%d), timeout=%d ms, waits for BSS_CHANGED_PS",
 				nw->params->power_save, nw->hdev->ps.timeout);
-			nrc_ps_dyn_start(nw, 0, NRC_PS_REASON_DRV_BSS_CONFIG);
 		}
 	} else {
 		spin_lock_bh(&nw->vif_lock);
@@ -2363,13 +2407,16 @@ static void nrc_bss_handle_txpower(struct ieee80211_hw *hw,
  * @vif: interface whose BSS changed
  * @info: BSS configuration
  *
- * Handles mac80211 PS notifications only for modem-sleep mode (power_save=1).
- * Skipped for:
- *   - NRC_PS_NONE: nrc_ps_set_mode() is a no-op when power_save=0, so
- *     mac80211 PS notifications have no effect on the driver or firmware.
- *   - NRC_PS_DEEPSLEEP_TIM/NONTIM: driver-managed; mac80211 always reports
- *     dynamic_ps_timeout=0 for NRC deep sleep which must not override the
- *     timeout installed in nrc_bss_handle_assoc().
+ * mac80211 sends it when its PS permission for the STA changes
+ * (ieee80211_powersave_allowed(): associated, authorized, a beacon received
+ * and the user's power save on), on every kernel. Skipped for NRC_PS_NONE:
+ * nrc_ps_set_mode() is a no-op when power_save=0.
+ *
+ * Deep sleep (NRC_PS_DEEPSLEEP_TIM/NONTIM) is driver-managed: its idle timer
+ * runs only while PS is allowed (nrc_ps_allowed). It is armed here once PS
+ * is allowed, and stopped, waking the device, when PS is no longer allowed
+ * (power save turned off, port closed, disassociated). Called also while
+ * the device sleeps (nrc_mac_bss_info_changed).
  */
 static void nrc_bss_handle_ps(struct ieee80211_hw *hw,
 			      struct ieee80211_vif *vif,
@@ -2384,21 +2431,32 @@ static void nrc_bss_handle_ps(struct ieee80211_hw *hw,
 		return;
 	}
 
-	if (nw->params->power_save >= NRC_PS_DEEPSLEEP_TIM) {
-		DBG_MAC("%s(changed:%s) deep-sleep mode — skipping", __func__,
-			"BSS_CHANGED_PS");
-		return;
-	}
-
 #ifdef NRC_USE_VIF_CFG
 	ps_on = vif->cfg.ps;
 #else
 	ps_on = info->ps;
 #endif
 
+	if (nw->params->power_save >= NRC_PS_DEEPSLEEP_TIM) {
+		/* PS runs on a single STA on vif 0 only (nrc_ps_set_mode) */
+		if (vif != nrc_mac_ps_vif(nw))
+			return;
+		if (ps_on) {
+			nw->hdev->ps.timeout = nrc_mac_ps_idle_ms(nw, vif, true);
+			nrc_ps_dyn_start(nw, 0,
+					 NRC_PS_REASON_MAC_CONFIG_PS_ENABLED);
+		} else {
+			nrc_ps_dyn_stop(nw, NRC_PS_REASON_MAC_CONFIG_PS_DISABLED);
+		}
+		DBG_MAC("%s(changed:%s) deep-sleep mode: ps=%d authorized=%d timeout=%d ms",
+			__func__, "BSS_CHANGED_PS", ps_on,
+			to_i_vif(vif)->authorized, nw->hdev->ps.timeout);
+		return;
+	}
+
 	DBG_MAC("%s(changed:%s) ps=%d timeout=%d", __func__, "BSS_CHANGED_PS",
 		ps_on, hw->conf.dynamic_ps_timeout);
-	nrc_mac_apply_ps(nw, ps_on, hw->conf.dynamic_ps_timeout);
+	nrc_mac_apply_ps(nw, vif, ps_on, hw->conf.dynamic_ps_timeout);
 }
 
 /* ---------- bss_info_changed dispatcher --------------------------------- */
@@ -2419,8 +2477,15 @@ static void nrc_mac_bss_info_changed(struct ieee80211_hw *hw,
 
 	DBG_MAC("%s: changed=0x%llx", __func__, (u64)changed);
 
-	if (NRC_DRV_IS_ASLEEP(hdev))
+	if (NRC_DRV_IS_ASLEEP(hdev)) {
+		/*
+		 * Power save turned off while asleep must wake the device.
+		 * mac80211 sends BSS_CHANGED_PS alone (ieee80211_recalc_ps_vif).
+		 */
+		if (changed & BSS_CHANGED_PS)
+			nrc_bss_handle_ps(hw, vif, info);
 		return;
+	}
 
 	skb = nrc_hal_ops_wim_alloc_skb_vif(vif, WIM_CMD_SET, WIM_MAX_SIZE);
 	if (!skb)
@@ -3067,6 +3132,17 @@ static int nrc_mac_sta_state(struct ieee80211_hw *hw, struct ieee80211_vif *vif,
 			nrc_cleanup_txq(nw, sta->txq[i]);
 		}
 		nrc_mac_sta_remove(hw, vif, sta);
+	}
+
+	/*
+	 * STA: whether the AP opened the port, for nrc_ps_allowed(). The
+	 * BSS_CHANGED_PS that mac80211 sends right after arms or stops PS.
+	 */
+	if (vif->type == NL80211_IFTYPE_STATION && !sta->tdls) {
+		if (state_changed(ASSOC, AUTHORIZED))
+			i_vif->authorized = true;
+		else if (state_changed(AUTHORIZED, ASSOC))
+			i_vif->authorized = false;
 	}
 
 	nrc_wim_change_sta_state(nw, vif, sta, new_state);

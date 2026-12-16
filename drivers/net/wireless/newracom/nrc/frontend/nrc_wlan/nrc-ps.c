@@ -97,6 +97,35 @@ static bool nrc_ps_is_single_sta_vif0(struct nrc *nw)
 }
 
 /**
+ * nrc_ps_allowed - Whether the STA on vif 0 may go to power save
+ * @nw: NRC structure
+ *
+ * Both must hold:
+ * - The AP authorized the STA (sta_state AUTHORIZED: the 4-way handshake,
+ *   or 802.1X, is done). A STA asleep before that misses the EAPOL frames;
+ *   in NonTIM mode the AP's retries can run out and the handshake fails.
+ * - mac80211 allows PS (BSS_CHANGED_PS, ieee80211_powersave_allowed()):
+ *   authorized, a beacon received, and the user's power save on
+ *   (iw dev <if> set power_save off, or iwconfig <if> power off, wakes it).
+ * Unlike IEEE80211_CONF_PS, mac80211 keeps sending BSS_CHANGED_PS to a
+ * SUPPORTS_DYNAMIC_PS driver from 6.0 on.
+ */
+static bool nrc_ps_allowed(struct nrc *nw)
+{
+	struct ieee80211_vif *vif = nw->vif[0];
+
+	if (!vif || vif->type != NL80211_IFTYPE_STATION)
+		return false;
+#ifdef NRC_USE_VIF_CFG
+	if (!vif->cfg.ps)
+#else
+	if (!vif->bss_conf.ps)
+#endif
+		return false;
+	return to_i_vif(vif)->authorized;
+}
+
+/**
  * nrc_ps_set_mode - Set power save mode
  * @nw: NRC structure
  * @mode: Power save mode (NRC_PS_NONE for wake, others for sleep)
@@ -256,6 +285,13 @@ static void nrc_ps_dynamic_work(struct work_struct *work)
 		return;
 	}
 
+	/* not authorized yet, or PS turned off: BSS_CHANGED_PS arms it again */
+	if (!nrc_ps_allowed(nw)) {
+		atomic_set(&nw->ps_busy_delay_ms, 0);
+		DBG_PS("PS not allowed (auth/ps off), skip PS");
+		return;
+	}
+
 	/*
 	 * If a busy-guard delay was requested (e.g. BA setup, netlink cmd),
 	 * clear it and re-arm the timer once to let the operation finish
@@ -380,6 +416,10 @@ void nrc_ps_dyn_start(struct nrc *nw, int busy_delay_ms,
 
 	/* no AP: stay awake until associated */
 	if (!nrc_has_associated_sta_vif(nw))
+		return;
+
+	/* stay awake until authorized, and while the user's PS is off */
+	if (!nrc_ps_allowed(nw))
 		return;
 
 	/* Normal dynamic PS guards */
