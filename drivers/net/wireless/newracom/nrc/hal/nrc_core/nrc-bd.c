@@ -86,8 +86,8 @@ static bool nrc_bd_valid(const struct BDF *bd, int size)
 }
 
 /*
- * SWQV-1994: board data made before the KR renumbering lists the private K1/K2
- * S1G indices (K1 1/3, K2 1..11 and 4/8). Map them to the IEEE P802.11-REVmf
+ * Board data made before the KR renumbering lists the private K1/K2 S1G
+ * indices (K1 1/3, K2 1..11 and 4/8). Map them to the IEEE P802.11-REVmf
  * CID 1214 ones on the selected group (a copy of the file, never the file
  * buffer), but only when the group's own checksum still matches what the file
  * says, and re-sign the group: the firmware checks it again over hw_version and

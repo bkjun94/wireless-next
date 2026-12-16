@@ -50,8 +50,7 @@ struct ieee80211_sta *nrc_find_all_sta(struct ieee80211_vif *vif,
 
 	spin_lock_irqsave(&i_vif->preassoc_sta_lock, flags);
 
-	list_for_each_entry_safe(i_sta, tmp, &i_vif->preassoc_sta_list, list)
-	{
+	list_for_each_entry_safe(i_sta, tmp, &i_vif->preassoc_sta_list, list) {
 		sta = to_ieee80211_sta(i_sta);
 
 		if (ether_addr_equal(sta->addr, addr))
@@ -196,8 +195,7 @@ void nrc_iterate_active_netdev(struct ieee80211_hw *hw,
 {
 	struct net_device *dev = NULL;
 
-	for_each_netdev_rcu(wiphy_net(hw->wiphy), dev)
-	{
+	for_each_netdev_rcu(wiphy_net(hw->wiphy), dev) {
 		if (dev->dev.parent != wiphy_dev(hw->wiphy) ||
 		    !netif_running(dev))
 			continue;

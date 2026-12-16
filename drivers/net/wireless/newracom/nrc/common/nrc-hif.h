@@ -408,7 +408,7 @@ struct hif {
 	s8 vifindex;
 	u16 len;
 	u16 tlv_len;
-	u8 payload[0];
+	u8 payload[];
 } __packed;
 
 /* HIF header checksum carried in @flags: the XOR of the type byte and the

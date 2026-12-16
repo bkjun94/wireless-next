@@ -68,7 +68,7 @@ static void nrc_mac_sched_scan_completed(struct ieee80211_hw *hw,
 					 struct ieee80211_vif *vif);
 
 /* Board Data validity flag - moved from HAL module to WLAN module */
-static bool g_bd_valid = false;
+static bool g_bd_valid;
 
 typedef struct _vendor_cmd_entry {
 	struct list_head list;
@@ -231,14 +231,13 @@ static const struct ieee80211_regdomain mac80211_regdom = {
 	 */
 	.n_reg_rules = 4,
 	.alpha2 = "99",
-	.reg_rules =
-		{
-			REG_RULE(2412 - 10, 2484 + 10, 40, 0, 30, 0),
-			/* 5180-5480: original 5180-5320 + Op35/Op36 proxy block */
-			REG_RULE(5180 - 10, 5480 + 10, 40, 0, 30, 0),
-			REG_RULE(5500 - 10, 5580 + 10, 40, 0, 30, 0),
-			REG_RULE(5745 - 10, 5825 + 10, 40, 0, 30, 0),
-		},
+	.reg_rules = {
+		REG_RULE(2412 - 10, 2484 + 10, 40, 0, 30, 0),
+		/* 5180-5480: original 5180-5320 + Op35/Op36 proxy block */
+		REG_RULE(5180 - 10, 5480 + 10, 40, 0, 30, 0),
+		REG_RULE(5500 - 10, 5580 + 10, 40, 0, 30, 0),
+		REG_RULE(5745 - 10, 5825 + 10, 40, 0, 30, 0),
+	},
 };
 
 static const char nrc_gstrings_stats[][ETH_GSTRING_LEN] = {
@@ -258,8 +257,7 @@ static const u32 nrc_cipher_supported[] = {
 	WLAN_CIPHER_SUITE_AES_CMAC,
 };
 
-/*
- * At most one STA VIF: the FW keeps a single STA association context, so
+/* At most one STA VIF: the FW keeps a single STA association context, so
  * STA+STA is not supported. mac80211 refuses to bring up the second STA.
  */
 static const struct ieee80211_iface_limit if_limits_multi[] = {
@@ -439,8 +437,7 @@ static __u32 nrc_txq_pending(struct ieee80211_hw *hw)
 	spin_lock_bh(&nw->txq_lock);
 
 	rcu_read_lock();
-	list_for_each_entry_safe(cur, next, &nw->txq, list)
-	{
+	list_for_each_entry_safe(cur, next, &nw->txq, list) {
 		ac = cur->hw_queue;
 		len += atomic_read(&nw->hdev->credit.tx_pend[ac]);
 		/* Need to consider credit? */
@@ -565,8 +562,7 @@ void nrc_tx_tasklet(struct tasklet_struct *t)
 
 	spin_lock_bh(&nw->txq_lock);
 
-	list_for_each_entry_safe(ntxq, tmp, &nw->txq, list)
-	{
+	list_for_each_entry_safe(ntxq, tmp, &nw->txq, list) {
 		txq_count++;
 		ret = nrc_push_txq(
 			nw,
@@ -626,8 +622,7 @@ void nrc_cleanup_txq_all(struct nrc *nw)
 
 	spin_lock_bh(&nw->txq_lock);
 	rcu_read_lock();
-	list_for_each_entry_safe(cur, next, &nw->txq, list)
-	{
+	list_for_each_entry_safe(cur, next, &nw->txq, list) {
 		txq = to_txq(cur);
 		while ((skb = ieee80211_tx_dequeue(nw->hw, txq)) != NULL) {
 			ieee80211_free_txskb(nw->hw, skb);
@@ -1256,13 +1251,9 @@ static int nrc_mac_add_interface(struct ieee80211_hw *hw,
  * is UP).  BD validity is enforced in nrc_mac_start() and nrc_mac_start_ap().
  */
 
-	/* 20190724, jmjang, CB#8781, Gerrit #2200
-	 *	This feature is opposite to legacy power save in host mode and
-	 *  so this feature is blocked.
-	 *	Consideration: There is an WFA test case about WMM-PS but
-	 *  it will be related to Wi-Fi P2P
+	/* IEEE80211_VIF_SUPPORTS_UAPSD is not set: U-APSD conflicts with legacy
+	 * power save in host mode.
 	 */
-	/* vif->driver_flags |= IEEE80211_VIF_SUPPORTS_UAPSD; */
 	/* A HW restart re-adds the same vif: stop its timers before the wipe */
 	nrc_max_idle_timer_stop(i_vif);
 	/*
@@ -1534,8 +1525,7 @@ static void nrc_mac_remove_interface(struct ieee80211_hw *hw,
 		nrc_twt_sched_stop(nw, vif);
 	}
 
-	/*
-	 * Deep sleep is driver-managed and its timer is held off while another
+	/* Deep sleep is driver-managed and its timer is held off while another
 	 * VIF is in use: re-arm it when an associated STA is left on vif 0.
 	 * nrc_ps_dyn_start() checks the remaining VIF set.
 	 */
@@ -2232,7 +2222,7 @@ static void nrc_bss_handle_assoc(struct ieee80211_hw *hw,
 		if (nw->params->power_save >= NRC_PS_DEEPSLEEP_TIM) {
 			nw->hdev->ps.timeout =
 				nrc_mac_ps_idle_ms(nw, vif, false);
-			DBG_MAC("[BSS_CHANGED_ASSOC] deep sleep (mode=%d), timeout=%d ms, waits for BSS_CHANGED_PS",
+			DBG_MAC("assoc deep sleep: mode=%d timeout=%d ms, waits for BSS_CHANGED_PS",
 				nw->params->power_save, nw->hdev->ps.timeout);
 		}
 	} else {
@@ -2464,8 +2454,7 @@ static void nrc_mac_bss_info_changed(struct ieee80211_hw *hw,
 	DBG_MAC("%s: changed=0x%llx", __func__, (u64)changed);
 
 	if (NRC_DRV_IS_ASLEEP(hdev)) {
-		/*
-		 * Power save turned off while asleep must wake the device.
+		/* Power save turned off while asleep must wake the device.
 		 * mac80211 sends BSS_CHANGED_PS alone (ieee80211_recalc_ps_vif).
 		 */
 		if (changed & BSS_CHANGED_PS)
@@ -3131,8 +3120,7 @@ static int nrc_mac_sta_state(struct ieee80211_hw *hw, struct ieee80211_vif *vif,
 		nrc_mac_sta_remove(hw, vif, sta);
 	}
 
-	/*
-	 * STA: whether the AP opened the port, for nrc_ps_allowed(). The
+	/* STA: whether the AP opened the port, for nrc_ps_allowed(). The
 	 * BSS_CHANGED_PS that mac80211 sends right after arms or stops PS.
 	 */
 	if (vif->type == NL80211_IFTYPE_STATION && !sta->tdls) {
@@ -4833,12 +4821,6 @@ const char *nrc_mac_get_scan_status_str(struct nrc *nw)
 }
 EXPORT_SYMBOL_IF_WLAN_EXT(nrc_mac_get_scan_status_str);
 
-#if KERNEL_VERSION(6, 9, 0) <= LINUX_VERSION_CODE
-#define HAS_CHANCTX_EMULATORS 1
-#else
-#define HAS_CHANCTX_EMULATORS 0
-#endif
-
 #ifdef NRC_USE_RADIO_IDX
 /*
  * Kernel 6.17+ passes a radio index to these callbacks. NRC7394 is a
@@ -4862,7 +4844,6 @@ static int nrc_set_frag_threshold_radio(struct ieee80211_hw *hw, int radio_idx,
 	return nrc_set_frag_threshold(hw, value);
 }
 #endif /* NRC_USE_RADIO_IDX */
-
 static const struct ieee80211_ops nrc_mac80211_ops = {
 	.tx = nrc_mac_tx,
 	.start = nrc_mac_start,
@@ -4917,7 +4898,7 @@ static const struct ieee80211_ops nrc_mac80211_ops = {
 	.get_et_sset_count = nrc_mac_get_et_sset_count,
 	.get_et_stats = nrc_mac_get_et_stats,
 	.get_et_strings = nrc_mac_get_et_strings,
-#if HAS_CHANCTX_EMULATORS
+#if KERNEL_VERSION(6, 9, 0) <= LINUX_VERSION_CODE
 	.add_chanctx = ieee80211_emulate_add_chanctx,
 	.remove_chanctx = ieee80211_emulate_remove_chanctx,
 	.change_chanctx = ieee80211_emulate_change_chanctx,
@@ -5394,8 +5375,7 @@ static int __nrc_vcmd_backup_reinstall(u8 vif_id, struct nrc *nw)
 	}
 
 	list_for_each_entry_safe(cur, next, &vcmd_backup_info[vif_id].head,
-				 list)
-	{
+				 list) {
 		/* Update local vendor data */
 		if (nrc_vendor_update(nw, to_i_vif(vif), cur->subcmd,
 				      cur->data, cur->data_len) != 0) {
@@ -5505,8 +5485,7 @@ static void _nrc_vcmd_backup_del_entry(u8 vif_id, u8 subcmd)
 	}
 
 	list_for_each_entry_safe(cur, next, &vcmd_backup_info[vif_id].head,
-				 list)
-	{
+				 list) {
 		if (cur->subcmd == subcmd) {
 			DBG_MAC("%s, Del vcmd_entry: sub_cmd:%d", __func__,
 				subcmd);
@@ -5548,8 +5527,7 @@ static void nrc_vcmd_backup_del_all_entry(u8 vif_id)
 	}
 
 	list_for_each_entry_safe(cur, next, &vcmd_backup_info[vif_id].head,
-				 list)
-	{
+				 list) {
 		DBG_MAC("%s, Del vcmd_entry: sub_cmd:%d", __func__,
 			cur->subcmd);
 		list_del(&cur->list);

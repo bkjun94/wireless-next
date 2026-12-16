@@ -14,6 +14,8 @@
 
 #include <linux/types.h>
 
+#include "nrc-wim-types.h"	/* NR_NRC_VIF */
+
 /*
  * EIRQ Status Register Values
  * These values are read from the target device's EIRQ status register
@@ -164,9 +166,6 @@ static inline const char *nrc_drv_state_str(enum NRC_DRV_STATE state)
 /*
  * VIF (Virtual Interface) Limits
  */
-#ifndef NR_NRC_VIF
-#define NR_NRC_VIF		(2)
-#endif
 #define NR_NRC_VIF_HW_QUEUE	(4)
 #define NR_NRC_MAX_TXQ		(100)
 

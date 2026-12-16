@@ -8,17 +8,12 @@
 #ifndef _NRC_WIM_TYPES_H_
 #define _NRC_WIM_TYPES_H_
 
-#ifndef BIT
-#define BIT(x) (1 << (x))
-#endif
+#include <linux/types.h>
+#include <linux/bits.h>
+#include <linux/if_ether.h>
+#include <linux/ieee80211.h>
 
-#ifndef ETH_ALEN
-#define ETH_ALEN 6
-#endif
-
-#ifndef NR_NRC_VIF
 #define NR_NRC_VIF 2
-#endif
 
 #define MAX_FRAME_PKT_TLV_SIZE (256)
 #define MAX_WIM_PKT_TLV_SIZE (1500)
@@ -43,12 +38,7 @@
 #define WIM_HIF_TX_SLOT_SIZE (456)
 #define WIM_HIF_RX_SLOT_SIZE (492)
 
-#ifndef __packed
-#define __packed __attribute__((__packed__))
-#endif
-
-/*
- * CAUTION: The values must be same as nrc/nrc-wim-types.h
+/* CAUTION: The values must be same as nrc/nrc-wim-types.h
  *
  * Enum values in this file are shared with the firmware, so every
  * enumerator carries an explicit value, except the *_MAX that ends an enum
@@ -216,7 +206,6 @@ enum WIM_TLV_ID {
 	WIM_TLV_AMPDU_MODE = 30,
 	WIM_TLV_EXTRA_TX_INFO = 31,
 	WIM_TLV_SHORT_BCN_INTV = 32,
-	/* CB4861 */
 	WIM_TLV_CAP = 33,
 	WIM_TLV_SUPPORTED_RATES = 34,
 	WIM_TLV_HT_CAP = 35,
@@ -527,9 +516,9 @@ struct nrc_tlv_hdr {
 };
 
 struct nrc_tlv_item {
-	uint16_t type;
-	uint16_t len;
-	uint8_t value[0];
+	u16 type;
+	u16 len;
+	u8 value[];
 };
 
 struct s1g_channel_table {
@@ -577,7 +566,6 @@ struct nrc_tlv {
 		uint16_t *u16_param;
 		uint8_t *u8_param;
 		void *pvoid;
-		uint8_t param[0];
 	};
 } __packed;
 
@@ -638,9 +626,6 @@ struct wim_rf_cal_status_param {
 #define WIM_MAX_SCAN_SSID (5)
 #define WIM_MAX_SCAN_BSSID (2)
 #define WIM_MAX_SCAN_CHANNEL (70)
-#ifndef IEEE80211_MAX_SSID_LEN
-#define IEEE80211_MAX_SSID_LEN (32)
-#endif
 
 #define WIM_MAX_MATCH_SET WIM_MAX_SCAN_SSID
 #define WIM_MAX_SCAN_PLAN (3)
@@ -1086,13 +1071,13 @@ struct wim {
 	};
 	u8 seqno;
 	u8 n_tlvs;
-	u8 payload[0];
+	u8 payload[];
 } __packed;
 
 struct wim_tlv {
 	u16 t;
 	u16 l;
-	u8 v[0];
+	u8 v[];
 } __packed;
 
 /*

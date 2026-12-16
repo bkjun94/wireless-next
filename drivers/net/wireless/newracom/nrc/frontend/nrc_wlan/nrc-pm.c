@@ -263,8 +263,7 @@ static unsigned long ap_max_idle_age(struct nrc_vif *i_vif)
 	int n_deauth = 0, deferred = 0, i;
 
 	spin_lock_irqsave(&i_vif->preassoc_sta_lock, flags);
-	list_for_each_entry_safe(i_sta, tmp, &i_vif->preassoc_sta_list, list)
-	{
+	list_for_each_entry_safe(i_sta, tmp, &i_vif->preassoc_sta_list, list) {
 		struct ieee80211_sta *sta;
 
 		if (!i_sta->max_idle.sta_idle_timer)
@@ -370,8 +369,7 @@ static unsigned long sta_max_idle_keep_alive(struct nrc_vif *i_vif)
 	rcu_read_lock();
 
 	spin_lock_irqsave(&i_vif->preassoc_sta_lock, flags);
-	list_for_each_entry_safe(tmp_sta, tmp, &i_vif->preassoc_sta_list, list)
-	{
+	list_for_each_entry_safe(tmp_sta, tmp, &i_vif->preassoc_sta_list, list) {
 		i_sta = tmp_sta;
 		break;
 	}

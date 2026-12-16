@@ -553,7 +553,7 @@ static struct sk_buff *spi_rx_skb(struct spi_device *spi,
 	u32 nr_slot;
 	int ret;
 	u32 second_length = 0;
-	static uint cnt1 = 0;
+	static uint cnt1;
 
 	/* Check if core module references are valid */
 	if (!spi_check_core_refs(priv, __func__)) {
@@ -1242,8 +1242,7 @@ DEVICE_READY:
 		 * until it is served. Each step of a wake comes within
 		 * NRC_PS_WAKE_STEP_MS (the core's wake watchdog) and renews the
 		 * hold; the hold ends on its own, so no path has to release it.
-		 * Without a wakeup source on the device (only ANDROID builds
-		 * register one) it does nothing.
+		 * Without a wakeup source on the device it does nothing.
 		 */
 		if (target_noti == TARGET_NOTI_REQUEST_FW_DOWNLOAD ||
 		    target_noti == TARGET_NOTI_FW_READY_FROM_PS)
@@ -1841,7 +1840,7 @@ void nrc_cspi_enable_irq(struct spi_device *spi, bool enable, u8 mask)
 {
 	int ret = 0, retry = 0;
 	u8 m = 0, e = 0x00;
-	static u8 shadow = 0;
+	static u8 shadow;
 	u8 tmp;
 
 	mutex_lock(&irq_mutex);
@@ -1897,9 +1896,9 @@ skip:
 void nrc_cspi_config(struct nrc_spi_priv *priv, struct nrc_hif_device *hdev)
 {
 	struct spi_sys_reg *sys = &priv->hw.sys;
-	static u16 last_chip_id = 0;
-	static u32 last_sw_id = 0;
-	static u32 last_board_id = 0;
+	static u16 last_chip_id;
+	static u32 last_sw_id;
+	static u32 last_board_id;
 	bool config_changed = false;
 
 	/* Initialize slot sizes in hdev instead of priv */
@@ -2268,7 +2267,7 @@ struct spi_device *nrc_create_spi_device(void)
 	}
 	nrc_dbg_init(&spi->dev);
 	INFO("SPI Device Created (bus_num:%d, cs_num:%u, irq_num:%d, max_speed:%u",
-	     spi->controller->bus_num, NRC_SPI_CS(spi),
+	     spi->controller->bus_num, spi->chip_select,
 	     spi->irq, spi->max_speed_hz);
 	return spi;
 }

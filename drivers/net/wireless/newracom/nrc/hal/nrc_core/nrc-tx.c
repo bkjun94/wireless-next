@@ -240,7 +240,7 @@ void nrc_hif_tx_credit_update(struct nrc_hif_device *hdev)
  *
  * Implements WLAN-specific dequeue logic:
  * - WIM queue (qi=1): dequeues WIM, but checks frame queue for deauth frames
- *   that must be sent first [CB#12004]
+ *   that must be sent before a WIM removes the key
  * - Frame queue (qi=0): yields to WIM priority, uses cached frame if available
  *
  * Return: next SKB to transmit, or NULL if queue is empty/should yield.

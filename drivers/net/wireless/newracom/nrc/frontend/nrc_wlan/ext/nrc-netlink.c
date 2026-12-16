@@ -195,8 +195,7 @@ static const struct nla_policy nl_umac_policy[NL_WFA_CAPI_ATTR_LAST] = {
 	[NL_RELAY_MAC] = {.type = NLA_BINARY, .len = ETH_ALEN},
 };
 
-/*
- * Joining a group needs CAP_NET_ADMIN. 6.8 checks GENL_MCAST_CAP_NET_ADMIN
+/* Joining a group needs CAP_NET_ADMIN. 6.8 checks GENL_MCAST_CAP_NET_ADMIN
  * and no longer looks at GENL_UNS_ADMIN_PERM, so test for the new flag
  * first; older kernels with per-group flags check GENL_UNS_ADMIN_PERM.
  * 5.10 has no per-group flags at all, so below 5.15 (the first LTS known
@@ -209,24 +208,21 @@ static const struct nla_policy nl_umac_policy[NL_WFA_CAPI_ATTR_LAST] = {
 #endif
 
 static const struct genl_multicast_group nl_umac_mcast_grps[] = {
-	[NL_MCGRP_WFA_CAPI_RESPONSE] =
-		{
-			.name = "response",
+	[NL_MCGRP_WFA_CAPI_RESPONSE] = {
+		.name = "response",
 #ifdef NRC_NL_MCGRP_FLAGS
-			.flags = NRC_NL_MCGRP_FLAGS,
+		.flags = NRC_NL_MCGRP_FLAGS,
 #endif
-		},
-	[NL_MCGRP_NRC_LOG] =
-		{
-			.name = "nrc-log",
+	},
+	[NL_MCGRP_NRC_LOG] = {
+		.name = "nrc-log",
 #ifdef NRC_NL_MCGRP_FLAGS
-			.flags = NRC_NL_MCGRP_FLAGS,
+		.flags = NRC_NL_MCGRP_FLAGS,
 #endif
-		},
-	[NL_MCGRP_NRC_CHMGR] =
-		{
-			.name = "nrc-chmgr",
-		},
+	},
+	[NL_MCGRP_NRC_CHMGR] = {
+		.name = "nrc-chmgr",
+	},
 };
 
 static struct genl_family nrc_nl_fam = {
@@ -2382,14 +2378,33 @@ static int nrc_auto_ba_toggle(struct sk_buff *skb, struct genl_info *info)
 
 /*
  * Every operation needs CAP_NET_ADMIN and validates against nl_umac_policy;
- * extra designated initializers may follow.
+ * extra designated initializers may follow. Each operation names its
+ * attribute policy.
  */
-#define NRC_NL_OP(_cmd, _doit, ...)                                         \
-	{ .cmd = (_cmd), .doit = (_doit), .flags = GENL_ADMIN_PERM,        \
-	  NRC_GENL_OP_POLICY(nl_umac_policy), __VA_ARGS__ }
-#define NRC_NL_OP_NOSTRICT(_cmd, _doit)                                     \
-	{ .cmd = (_cmd), .doit = (_doit), .flags = GENL_ADMIN_PERM,        \
-	  NRC_GENL_OP_POLICY_NOSTRICT(nl_umac_policy) }
+#if KERNEL_VERSION(6, 1, 0) <= LINUX_VERSION_CODE
+#define NRC_NL_OP(_cmd, _doit, ...)                                       \
+	{                                                                 \
+		.cmd = (_cmd), .doit = (_doit), .flags = GENL_ADMIN_PERM, \
+		.policy = nl_umac_policy, __VA_ARGS__                     \
+	}
+#define NRC_NL_OP_NOSTRICT(_cmd, _doit)                                   \
+	{                                                                 \
+		.cmd = (_cmd), .doit = (_doit), .flags = GENL_ADMIN_PERM, \
+		.policy = nl_umac_policy,                                 \
+		.validate = GENL_DONT_VALIDATE_STRICT |                   \
+			    GENL_DONT_VALIDATE_DUMP                       \
+	}
+#else
+/* Before 6.1 the operations rely on the family policy and skip strict validation */
+#define NRC_NL_OP(_cmd, _doit, ...)                                       \
+	{                                                                 \
+		.cmd = (_cmd), .doit = (_doit), .flags = GENL_ADMIN_PERM, \
+		.validate = GENL_DONT_VALIDATE_STRICT |                   \
+			    GENL_DONT_VALIDATE_DUMP,                      \
+		__VA_ARGS__                                               \
+	}
+#define NRC_NL_OP_NOSTRICT(_cmd, _doit) NRC_NL_OP(_cmd, _doit)
+#endif
 
 static const struct genl_ops nl_umac_nl_ops[] = {
 	NRC_NL_OP_NOSTRICT(NL_WFA_CAPI_SEND_ADDBA, capi_sta_send_addba),

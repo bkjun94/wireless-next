@@ -88,7 +88,7 @@ static int cal_twt_interval(u64 i, u16 *m, u8 *e)
 	return ret;
 }
 
-#define OP_DELAY 1000 * 1000 /* 1 sec  (CPU + TX RX + WIM + etc) */
+#define OP_DELAY USEC_PER_SEC /* 1 sec (CPU + TX RX + WIM + etc) */
 
 /* Boottime, not TSF: reading the TSF takes a WIM request, not allowed in RX. */
 static inline u64 get_next_twt(struct nrc_twt_sched *s,
@@ -312,8 +312,7 @@ int nrc_twt_sched_entry_dump(struct nrc *nw, char **buf)
 
 	for (i = 0; i < twt_sched->num / twt_sched->max_num_in_group; i++) {
 		e = twt_sched->entries + i;
-		list_for_each_entry(fentry, &e->flow_entry_list, list)
-		{
+		list_for_each_entry(fentry, &e->flow_entry_list, list) {
 			if (fentry->sta) {
 				sta = to_ieee80211_sta(fentry->sta);
 				aid = sta->aid;
@@ -391,8 +390,7 @@ void nrc_twt_sched_entry_del(struct nrc *nw, struct nrc_sta *sta, u8 flowid)
 	flow = &sta->twt.flow[flowid];
 
 	e = flow->entry;
-	list_for_each_entry_safe(fentry, t_fentry, &e->flow_entry_list, list)
-	{
+	list_for_each_entry_safe(fentry, t_fentry, &e->flow_entry_list, list) {
 		if (fentry->sta == sta) {
 			s->alloc_num--;
 			e->sub_num--;
@@ -798,8 +796,7 @@ void nrc_twt_sched_start_update(struct nrc_twt_sched *sched,
 	u64 cur_time, sched_time, sp;
 	s64 diff_time, abs_diff_time;
 
-	list_for_each_entry(fentry, &flow->entry->flow_entry_list, list)
-	{
+	list_for_each_entry(fentry, &flow->entry->flow_entry_list, list) {
 		if (fentry->sta == sta && fentry->id == flow->id) {
 			stat = &fentry->stat;
 
@@ -849,8 +846,7 @@ void nrc_twt_sched_end_update(struct nrc_twt_sched *sched, struct nrc_sta *sta,
 	u64 remain;
 	u64 count;
 
-	list_for_each_entry(fentry, &flow->entry->flow_entry_list, list)
-	{
+	list_for_each_entry(fentry, &flow->entry->flow_entry_list, list) {
 		if (fentry->sta == sta && fentry->id == flow->id) {
 			stat = &fentry->stat;
 
@@ -938,8 +934,7 @@ int nrc_twt_sched_entry_monitor(struct nrc *nw, char **buf)
 		e = twt_sched->entries + i;
 		if (e->sub_num) {
 			struct twt_flow_entry *fentry;
-			list_for_each_entry(fentry, &e->flow_entry_list, list)
-			{
+			list_for_each_entry(fentry, &e->flow_entry_list, list) {
 				s = &fentry->stat;
 				sta = to_ieee80211_sta(fentry->sta);
 				aid = sta->aid;

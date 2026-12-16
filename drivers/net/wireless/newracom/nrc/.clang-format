@@ -28,9 +28,19 @@ BraceWrapping:
   BeforeElse: false
   IndentBraces: false
 
+# Initializer braces: "= {" stays on one line (kernel style)
+Cpp11BracedListStyle: false
+
+# Loop macros: keep their opening brace on the same line, as for "for"
+ForEachMacros:
+  - 'for_each_netdev_rcu'
+  - 'list_for_each_entry'
+  - 'list_for_each_entry_safe'
+  - 'skb_queue_walk'
+
 # Spacing
 SpaceAfterCStyleCast: false
-SpaceBeforeParens: ControlStatements
+SpaceBeforeParens: ControlStatementsExceptForEachMacros
 SpaceInEmptyParentheses: false
 SpacesInAngles: false
 SpacesInCStyleCastParentheses: false

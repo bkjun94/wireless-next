@@ -349,7 +349,7 @@ static bool is_urgent_frame(struct sk_buff *skb)
 *		order they came, which a receiver wants of the PNs the host
 *		gave them. A deauth still goes to the head, where
 *		nrc_hif_dequeue_wlan_skb() looks for it to send it before a
-*		WIM removes its key [CB#12004].
+*		WIM removes its key.
 * Parameters : q(queue), skb(socket buffer)
 * Returns : None
 *******************************************************************************/
@@ -535,8 +535,7 @@ static u32 nrc_skb_append_tx_info(struct nrc_hif_device *hdev, u16 aid,
 	p->after_dtim = !!(txi->flags & IEEE80211_TX_CTL_SEND_AFTER_DTIM);
 	p->no_ack = !!(txi->flags & IEEE80211_TX_CTL_NO_ACK);
 	p->eosp = 0;
-	/*
-	 * mac80211 sets IEEE80211_TX_CTL_INJECTED on monitor (radiotap)
+	/* mac80211 sets IEEE80211_TX_CTL_INJECTED on monitor (radiotap)
 	 * injection. 5.8 to 5.11 also set it on control port frames (EAPOL),
 	 * always together with the internal IEEE80211_TX_INTFL_NL80211_FRAME_TX,
 	 * which the monitor path never sets; those must not go out unencrypted.

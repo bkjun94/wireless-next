@@ -28,7 +28,7 @@
 #include "nrc-debug.h"
 
 /* Global MCP device */
-static struct mcp_priv *g_mcp_dev = NULL;
+static struct mcp_priv *g_mcp_dev;
 
 static struct mcp_priv *nrc_mcp_alloc(struct nrc_hif_device *hdev)
 {

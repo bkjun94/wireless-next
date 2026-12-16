@@ -211,10 +211,6 @@ static const char *const nrc_debug_category_names[] = {
 #define ERR_SLOT(fmt, ...) ERR_CAT(SLOT, fmt, ##__VA_ARGS__)
 #define ERR_BUS(fmt, ...) ERR_CAT(BUS, fmt, ##__VA_ARGS__)
 
-/* MAC address formatting macros */
-#define MAC2STR(a) (a)[0], (a)[1], (a)[2], (a)[3], (a)[4], (a)[5]
-#define MACSTR "%02x:%02x:%02x:%02x:%02x:%02x"
-
 /*
  * Per-layer debug state.
  *

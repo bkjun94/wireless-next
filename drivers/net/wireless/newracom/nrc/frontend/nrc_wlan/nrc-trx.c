@@ -1594,7 +1594,9 @@ static int rx_h_action(struct nrc_trx_data *rx)
 	if (unlikely(mgmt->u.action.category != WLAN_CATEGORY_S1G))
 		return 0;
 
-	/* Currently, No use twt ops of the mac80211 upper layer that is supported from version 5.15.56 */
+	/* Currently, No use twt ops of the mac80211 upper layer that is supported
+	 * from version 5.15.56
+	 */
 	switch (mgmt->u.action.u.chan_switch
 			.action_code) { /* same struct format */
 	case WLAN_S1G_TWT_SETUP: /* 6 */
@@ -1788,8 +1790,7 @@ void nrc_ampdu_mon_deinit(void)
 	MON_STA_T *cur, *next;
 
 	for (i = 0; i < MON_STA_LIST_NUM; i++) {
-		list_for_each_entry_safe(cur, next, &m_sta_head[i], list)
-		{
+		list_for_each_entry_safe(cur, next, &m_sta_head[i], list) {
 			list_del(&cur->list);
 			DBG_AMPDU("Del m_sta: %pM", cur->addr);
 			kfree(cur);
@@ -1812,8 +1813,7 @@ static MON_STA_T *nrc_ampdu_mon_find_sta(uint8_t *addr)
 
 	list_for_each_entry_safe(
 		cur, next, &m_sta_head[addr[ETH_ALEN - 1] % MON_STA_LIST_NUM],
-		list)
-	{
+		list) {
 		if (ether_addr_equal(cur->addr, addr))
 			return cur;
 	}
@@ -1831,7 +1831,7 @@ static MON_STA_T *nrc_ampdu_mon_add_sta(uint8_t *addr)
 	memcpy(m_sta->addr, addr, 6);
 	list_add_tail(&m_sta->list,
 		      &m_sta_head[addr[ETH_ALEN - 1] % MON_STA_LIST_NUM]);
-	DBG_AMPDU("Monitor STA allocated: " MACSTR, MAC2STR(addr));
+	DBG_AMPDU("Monitor STA allocated: %pM", addr);
 	return m_sta;
 }
 
@@ -1860,8 +1860,8 @@ static uint32_t nrc_ampdu_mon_get_ref_id(struct nrc *nw, struct sk_buff *skb)
 	if (!m_sta) {
 		m_sta = nrc_ampdu_mon_add_sta(mh->addr2);
 		if (!m_sta) {
-			ERR_AMPDU("Failed to allocate monitor STA: " MACSTR,
-				  MAC2STR(mh->addr2));
+			ERR_AMPDU("Failed to allocate monitor STA: %pM",
+				  mh->addr2);
 			return 0;
 		}
 		m_sta->scrambler = rxi->scrambler_or_crc;
@@ -1869,8 +1869,8 @@ static uint32_t nrc_ampdu_mon_get_ref_id(struct nrc *nw, struct sk_buff *skb)
 		m_sta->first_ts = rxi->timestamp;
 		m_sta->last_ts = rxi->timestamp;
 		nrc_ampdu_mon_inc_refnum();
-		VBS_AMPDU("New STA " MACSTR " scrambler=0x%02x refnum=%d",
-			  MAC2STR(m_sta->addr), m_sta->scrambler,
+		VBS_AMPDU("New STA %pM scrambler=0x%02x refnum=%d",
+			  m_sta->addr, m_sta->scrambler,
 			  m_ampdu_refnum);
 		return m_ampdu_refnum;
 	}
@@ -1879,19 +1879,16 @@ static uint32_t nrc_ampdu_mon_get_ref_id(struct nrc *nw, struct sk_buff *skb)
 		uint32_t ts_diff = rxi->timestamp - m_sta->last_ts;
 		if (ts_diff < 5000) { /* 5ms */
 			m_sta->last_ts = rxi->timestamp;
-			VBS_AMPDU(
-				"" MACSTR
-				" same scrambler=0x%02x refnum=%d (ts_diff=%uus)",
-				MAC2STR(m_sta->addr), m_sta->scrambler,
-				m_ampdu_refnum, ts_diff);
+			VBS_AMPDU("%pM same scrambler=0x%02x refnum=%d (ts_diff=%uus)",
+				  m_sta->addr, m_sta->scrambler,
+				  m_ampdu_refnum, ts_diff);
 			return m_ampdu_refnum;
 		} else {
 			m_sta->first_ts = rxi->timestamp;
 			m_sta->last_ts = rxi->timestamp;
 			nrc_ampdu_mon_inc_refnum();
-			VBS_AMPDU("" MACSTR
-				  " scrambler=0x%02x timeout, new refnum=%d",
-				  MAC2STR(m_sta->addr), m_sta->scrambler,
+			VBS_AMPDU("%pM scrambler=0x%02x timeout, new refnum=%d",
+				  m_sta->addr, m_sta->scrambler,
 				  m_ampdu_refnum);
 			return m_ampdu_refnum;
 		}
@@ -1901,9 +1898,8 @@ static uint32_t nrc_ampdu_mon_get_ref_id(struct nrc *nw, struct sk_buff *skb)
 		m_sta->first_ts = rxi->timestamp;
 		m_sta->last_ts = rxi->timestamp;
 		nrc_ampdu_mon_inc_refnum();
-		VBS_AMPDU("" MACSTR
-			  " scrambler changed to 0x%02x, new refnum=%d",
-			  MAC2STR(m_sta->addr), m_sta->scrambler,
+		VBS_AMPDU("%pM scrambler changed to 0x%02x, new refnum=%d",
+			  m_sta->addr, m_sta->scrambler,
 			  m_ampdu_refnum);
 		return m_ampdu_refnum;
 	}
@@ -1965,10 +1961,7 @@ static void nrc_add_rx_s1g_radiotap_header(struct nrc *nw, struct sk_buff *skb)
 		skb_put(skb, 6);
 		p = (uint8_t *)(rxi + 1);
 		*p = ((*(char *)sig_s1g & 0x07) == 0x07) ? 0xF0 : 0x04;
-		/*
-		 * README: Remove reserved field of 2MHz NDP frame
-		 *			  Aaron - 2019-0412 - Gerrit#1973
-		 */
+		/* 2 MHz NDP: skip the reserved byte of the SIG field */
 		if (!s1g_1m_ppdu) {
 			memcpy((char *)(p + 1), (char *)&sig_s1g->flags, 3);
 			memcpy((char *)(p + 4), (char *)&sig_s1g->flags + 4, 2);
@@ -1977,13 +1970,6 @@ static void nrc_add_rx_s1g_radiotap_header(struct nrc *nw, struct sk_buff *skb)
 
 		*(p + 5) = (*(p + 5) & 0x3F) | ((s1g_1m_ppdu) ? 0 : (0x2 << 6));
 	}
-
-	/**
-	 * README: Change RSSI value refernce - Aaron - 2019-0531
-	 *   original: RCPI based calculation - RSSI = (RCPI/2)-122
-	 *   new: replace RCPI with RSSI value of Rx Vector
-	 **/
-	/* prt_hdr->rt_rssi = rxi->rcpi; */
 
 	if (ndp_ind) {
 		rt_hdr_ndp.hdr.it_version = PKTHDR_RADIOTAP_VERSION;

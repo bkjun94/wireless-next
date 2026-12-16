@@ -87,11 +87,6 @@ static void nrc_cspi_delete_device(void)
 static const struct spi_device_id nrc_spi_id[] = {{NRC_DRIVER_NAME, 0}, {}};
 MODULE_DEVICE_TABLE(spi, nrc_spi_id);
 
-/*
- * struct nrc_spi_priv::reset_gpio only exists on NRC_SPI_USE_DT builds, so
- * every access to it has to be compiled out elsewhere.  Wrap it here once so
- * the reset path below stays free of preprocessor conditionals.
- */
 #if defined(NRC_SPI_USE_DT)
 static inline bool nrc_dt_reset_present(struct nrc_spi_priv *priv)
 {
@@ -103,6 +98,10 @@ static inline void nrc_dt_reset_set(struct nrc_spi_priv *priv, int value)
 	gpiod_set_value_cansleep(priv->reset_gpio, value);
 }
 #else
+/* struct nrc_spi_priv::reset_gpio only exists on NRC_SPI_USE_DT builds, so
+ * every access to it has to be compiled out elsewhere.  Wrap it here once so
+ * the reset path below stays free of preprocessor conditionals.
+ */
 static inline bool nrc_dt_reset_present(struct nrc_spi_priv *priv)
 {
 	return false;
@@ -189,6 +188,7 @@ static int nrc_cspi_probe(struct spi_device *spi)
 
 #ifdef ANDROID
 #ifdef CONFIG_PM
+	/* Wakeup source for the DEVICE_READY wake hold (pm_wakeup_event() in nrc-hif-cspi.c) */
 	INFO("[%s,L%d] device_init_wakeup spi->irq:%d", __func__, __LINE__,
 	     spi->irq);
 	device_init_wakeup(&spi->dev, true);
@@ -207,7 +207,6 @@ static int nrc_cspi_probe(struct spi_device *spi)
 	spi->controller->rt = true;
 #endif
 #endif
-
 	priv = nrc_cspi_alloc(spi);
 	if (!priv) {
 		ERR("Failed to nrc_cspi_alloc");
@@ -343,12 +342,11 @@ static struct spi_driver nrc_cspi_driver = {
 	.id_table = nrc_spi_id,
 	.probe = nrc_cspi_probe,
 	.remove = nrc_cspi_remove,
-	.driver =
-		{
-			.name = NRC_DRIVER_NAME,
-			/* nrc_core and the frontends hold the device */
-			.suppress_bind_attrs = true,
-		},
+	.driver = {
+		.name = NRC_DRIVER_NAME,
+		/* nrc_core and the frontends hold the device */
+		.suppress_bind_attrs = true,
+	},
 };
 
 /**

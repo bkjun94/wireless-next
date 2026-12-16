@@ -34,8 +34,8 @@ static int nrc_wlan_nw_init(struct nrc *nw);
 static void nrc_wlan_nw_deinit(struct nrc *nw);
 
 /* Global variables for network device and HIF device */
-static struct nrc *g_nw = NULL;
-static struct ieee80211_hw *g_hw = NULL;
+static struct nrc *g_nw;
+static struct ieee80211_hw *g_hw;
 
 /* Forward declarations for helper functions */
 static int nrc_wlan_workqueue_init(struct nrc *nw);

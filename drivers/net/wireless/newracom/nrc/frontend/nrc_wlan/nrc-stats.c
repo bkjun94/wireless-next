@@ -38,7 +38,7 @@ struct moving_average {
 };
 
 static struct stats_channel_noise channel_noise_info[MAX_CHANNEL_NUM];
-static uint8_t state_channel_num = 0;
+static u8 state_channel_num;
 
 static spinlock_t state_lock;
 static struct list_head state_head;
@@ -396,8 +396,7 @@ void nrc_stats_deinit(void)
 	struct stats_sta *cur, *next;
 
 	spin_lock(&state_lock);
-	list_for_each_entry_safe(cur, next, &state_head, list)
-	{
+	list_for_each_entry_safe(cur, next, &state_head, list) {
 		DBG_STATS("[deinit] %pM", cur->macaddr);
 		list_del(&cur->list);
 		kfree(cur->rssi);
@@ -421,8 +420,7 @@ int nrc_stats_update(uint8_t *macaddr, int8_t snr, int8_t rssi,
 	struct stats_sta *cur, *next;
 
 	spin_lock(&state_lock);
-	list_for_each_entry_safe(cur, next, &state_head, list)
-	{
+	list_for_each_entry_safe(cur, next, &state_head, list) {
 		if (memcmp(cur->macaddr, macaddr, 6) == 0) {
 			nrc_stats_rssi_update2(cur->rssi, rssi);
 			nrc_stats_snr_update2(cur->snr, snr);
@@ -449,8 +447,7 @@ int nrc_stats_rate_dump(struct seq_file *m)
 
 	seq_puts(m, "# mac mcs bw\n");
 	spin_lock(&state_lock);
-	list_for_each_entry_safe(cur, next, &state_head, list)
-	{
+	list_for_each_entry_safe(cur, next, &state_head, list) {
 		if (cur->mcs == 0xff)
 			continue;
 		seq_printf(m, "%pM %u %u\n", cur->macaddr, cur->mcs, cur->bw);
@@ -466,8 +463,7 @@ int nrc_stats_add(uint8_t *macaddr, int count)
 	struct stats_sta *cur, *next;
 
 	spin_lock(&state_lock);
-	list_for_each_entry_safe(cur, next, &state_head, list)
-	{
+	list_for_each_entry_safe(cur, next, &state_head, list) {
 		if (memcmp(cur->macaddr, macaddr, 6) == 0) {
 			DBG_STATS("[exist] %pM", cur->macaddr);
 			spin_unlock(&state_lock);
@@ -503,8 +499,7 @@ int nrc_stats_del(uint8_t *macaddr)
 	struct stats_sta *cur, *next;
 
 	spin_lock(&state_lock);
-	list_for_each_entry_safe(cur, next, &state_head, list)
-	{
+	list_for_each_entry_safe(cur, next, &state_head, list) {
 		if (memcmp(cur->macaddr, macaddr, 6) == 0) {
 			DBG_MAC("[remove] %pM", cur->macaddr);
 			list_del(&cur->list);
@@ -534,8 +529,7 @@ int nrc_stats_report(struct nrc *nw, char *output, size_t output_len,
 	len = strnlen(output, output_len);
 
 	spin_lock(&state_lock);
-	list_for_each_entry_safe(cur, next, &state_head, list)
-	{
+	list_for_each_entry_safe(cur, next, &state_head, list) {
 		if (i >= start) {
 			int8_t rssi = moving_average_compute(cur->rssi);
 			if (nw->hdev->chip_id == 0x7292) {
@@ -631,8 +625,7 @@ int nrc_stats_report_count(void)
 	int i = 0;
 
 	spin_lock(&state_lock);
-	list_for_each_entry_safe(cur, next, &state_head, list)
-	{
+	list_for_each_entry_safe(cur, next, &state_head, list) {
 		i++;
 	}
 	spin_unlock(&state_lock);

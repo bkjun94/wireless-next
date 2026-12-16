@@ -45,7 +45,7 @@ static struct dentry *loopback_debugfs_root;
 static u32 g_lb_skb_len = 1024; /* Default sample size */
 static u8 g_lb_subtype;
 static u32 g_lb_count = 100; /* Default frame count */
-static u32 g_lb_bunch = 0;
+static u32 g_lb_bunch;
 
 /* Forward declarations for debugfs */
 static int nrc_debugfs_skb_stats_show(struct seq_file *s, void *unused);
