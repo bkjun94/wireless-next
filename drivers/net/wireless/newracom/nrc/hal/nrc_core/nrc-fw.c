@@ -623,7 +623,7 @@ static bool fw_download(struct nrc_hif_device *hdev, bool to_xip,
 
 	/* Built-in verification: reset credit and check FW ready */
 	if (auto_verify && !to_xip) {
-		nrc_hif_reset_slot_credit();
+		nrc_hif_reset_credit();
 
 		ret = fw_wait_ready(hdev, 10, 500);
 		if (ret != 0) {
@@ -871,7 +871,7 @@ static int fw_download_to_ram(struct nrc_hif_device *hdev, bool verify)
 			if (fw_wait_rom(hdev, 1000) == 0)
 				done = fw_download(hdev, false, FW_START_ADDR,
 						   false);
-			nrc_hif_reset_slot_credit();
+			nrc_hif_reset_credit();
 			atomic_set(&hdev->fw.state,
 				   done ? NRC_FW_ACTIVE : NRC_FW_FAILED);
 		}
@@ -952,7 +952,7 @@ int nrc_fw_fusing(struct nrc_hif_device *hdev)
 		hdev->fw.fw = NULL;
 
 		/* Reset credit before checking FW ready */
-		nrc_hif_reset_slot_credit();
+		nrc_hif_reset_credit();
 	}
 
 	/* DL requires longer timeout (30 sec vs 3 sec for normal FW) */

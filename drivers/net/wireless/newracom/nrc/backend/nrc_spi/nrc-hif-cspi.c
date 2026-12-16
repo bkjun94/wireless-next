@@ -1289,7 +1289,7 @@ DEVICE_READY:
 			 * HAL callback will handle:
 			 * 1. If drv_state == PS: set fw_state to ACTIVE
 			 * 2. Set drv_state = REBOOT
-			 * 3. Reset slot/credit (spi_config_fw equivalent)
+			 * 3. Reset credit (spi_config_fw equivalent)
 			 * 4. WIM cleanup
 			 * 5. Forward to frontend for connection_loss if needed
 			 */
@@ -1305,9 +1305,10 @@ DEVICE_READY:
 			return 0; /* continue with normal update */
 		case TARGET_NOTI_FW_READY_FROM_WDT:
 			/*
-			 * FW ready after WDT - HAL callback will handle:
+			 * FW ready after WDT: the slots are reset here, the HAL
+			 * callback then handles:
 			 * 1. PS state to WAKE
-			 * 2. Reset slot/credit
+			 * 2. Reset credit
 			 * 3. Set drv_state = RUNNING
 			 * 4. Forward to frontend for ieee80211_restart_hw
 			 */

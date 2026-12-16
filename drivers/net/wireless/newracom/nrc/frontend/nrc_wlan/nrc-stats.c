@@ -289,7 +289,7 @@ int nrc_stats_fetch_tx_stats(void)
 		ret = -EINVAL;
 	} else {
 		tx_stats = (struct nrc_tx_stats *)((struct wim_tlv *)(wim + 1))->v;
-		/* "mcs:" INFO line is counted by tests/10-module-smoke.sh */
+		/* "mcs:" INFO line is read by tests/10-module-smoke.sh */
 		INFO("mcs:%d bw:%d gi:%d", tx_stats->mcs, tx_stats->bw,
 		     tx_stats->gi);
 		nrc_stats_update_tx_stats(tx_stats);

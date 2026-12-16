@@ -142,18 +142,12 @@ static int spi_hif_start(struct nrc_hif_device *hdev)
 	/* Power save GPIO allocation moved to HAL layer */
 
 	/*
-	 * Set known-good initial slot values before the first status read.
-	 * After FW download, nrc_hif_reset_slot_credit() zeros all slots.
-	 * If the FW has already set EIRQ_STATUS_DEVICE_READY by the time
-	 * we call nrc_spi_update_status() (common during restart — warm boot
-	 * is fast), spi_process_device_status() returns 1 and the slot
-	 * update is SKIPPED, leaving head=0, tail=0 → zero TX slots.
-	 * The old "Restore last state" code made this worse by overwriting
-	 * TX_SLOT.tail with msg[3] (which holds a TARGET_NOTI value, not
-	 * a slot pointer, when DEVICE_READY is set).
-	 * nrc_spi_reset_slots() sets the same initial values used by WDT
-	 * recovery (head=32, tail=0 → 32 available TX slots), ensuring
-	 * the first WIM command can always be sent regardless of EIRQ state.
+	 * Set known-good initial slot values before the first status read:
+	 * if the FW has already set EIRQ_STATUS_DEVICE_READY (common during
+	 * restart, warm boot is fast), spi_process_device_status() returns 1
+	 * and skips the slot update. nrc_spi_reset_slots() sets the values
+	 * the FW-ready paths use (head=32, tail=0: 32 TX slots), so the first
+	 * WIM command can always be sent regardless of EIRQ state.
 	 */
 	nrc_spi_reset_slots(hdev);
 

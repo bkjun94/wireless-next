@@ -368,12 +368,18 @@ static inline struct ieee80211_txq *to_txq(struct nrc_txq *p)
 
 /**
  * nrc_init_txq - Initialize txq driver data
+ * @nw: driver instance
  * @txq: mac80211 txq
  * @vif: interface of @txq
  * @sta: station of @txq, NULL for a vif txq
+ *
+ * mac80211 allocates drv_priv zeroed, so a NULL list.next is a txq never
+ * set up. A hardware restart replays add_interface and sta_add for txqs
+ * that may already sit on nw->txq (woken while the firmware reloaded):
+ * those stay queued, so their frames go out on the next kick.
  */
-static void nrc_init_txq(struct ieee80211_txq *txq, struct ieee80211_vif *vif,
-			 struct ieee80211_sta *sta)
+static void nrc_init_txq(struct nrc *nw, struct ieee80211_txq *txq,
+			 struct ieee80211_vif *vif, struct ieee80211_sta *sta)
 {
 	struct nrc_txq *q;
 
@@ -381,9 +387,12 @@ static void nrc_init_txq(struct ieee80211_txq *txq, struct ieee80211_vif *vif,
 		return;
 
 	q = (void *)txq->drv_priv;
-	INIT_LIST_HEAD(&q->list);
+	spin_lock_bh(&nw->txq_lock);
+	if (!q->list.next)
+		INIT_LIST_HEAD(&q->list);
 	q->hw_queue = vif->hw_queue[txq->ac];
 	q->sta = sta;
+	spin_unlock_bh(&nw->txq_lock);
 }
 
 static void nrc_flush_txq(struct nrc *nw)
@@ -1350,7 +1359,7 @@ static int nrc_mac_add_interface(struct ieee80211_hw *hw,
 	DBG_MAC("%s: VIF%d's hwqueue:%d", __func__, i_vif->index,
 		nw->hdev->hw_queues);
 
-	nrc_init_txq(vif->txq, vif, NULL);
+	nrc_init_txq(nw, vif->txq, vif, NULL);
 
 	i_vif->nw = nw;
 	i_vif->max_idle_period = nw->hdev->cap.bss_max_idle;
@@ -2708,13 +2717,9 @@ static int nrc_mac_sta_add(struct ieee80211_hw *hw, struct ieee80211_vif *vif,
 		return ret;
 	}
 
-	/* Initialize txq driver data.
-	 * Assumptions are:
-	 * (1) per-sta per-tid txq is not in use up to this point (associated).
-	 * (2) EAPOL frames do not resort to txq.
-	 */
+	/* Initialize txq driver data; a restart replay keeps queued txqs */
 	for (i = 0; i < ARRAY_SIZE(sta->txq); i++)
-		nrc_init_txq(sta->txq[i], vif, sta);
+		nrc_init_txq(nw, sta->txq[i], vif, sta);
 
 	/*
 	 * Set higher timeout of mac80211 TX Queue: rate_control_set_rates() makes

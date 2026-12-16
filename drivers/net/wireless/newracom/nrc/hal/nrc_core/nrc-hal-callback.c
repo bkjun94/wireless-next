@@ -464,7 +464,7 @@ void nrc_hal_callback_cleanup(void)
  * Original driver behavior:
  * 1. If drv_state == PS: recover HSPI and disconnect
  * 2. Set drv_state = REBOOT
- * 3. Reset slot/credit (spi_config_fw equivalent)
+ * 3. Reset credit (spi_config_fw equivalent)
  * 4. HIF cleanup, TX queue clean
  * 5. Wait for TARGET_NOTI_FW_READY_FROM_WDT
  *
@@ -495,8 +495,8 @@ static bool nrc_hal_handle_wdt_expired(struct nrc_spi_event_data *backend_event,
 	/* Set driver state to REBOOT to indicate WDT recovery in progress */
 	NRC_HIF_SET_DRV_STATE(hdev, NRC_DRV_REBOOT);
 
-	/* Reset slot/credit - equivalent to spi_config_fw() in original driver */
-	nrc_hif_reset_slot_credit();
+	/* Reset credit - equivalent to spi_config_fw() in original driver */
+	nrc_hif_reset_credit();
 
 	/* Clean up all pending WIM responses from before WDT reset */
 	nrc_wim_cleanup_pending_responses(hdev);
@@ -584,11 +584,16 @@ nrc_hal_handle_fw_ready_from_wdt(struct nrc_spi_event_data *backend_event,
 	/* Update PS state to WAKE - FW is now running */
 	nrc_ps_handle_fw_ready();
 
-	/* Reset slot/credit again to ensure clean state */
-	nrc_hif_reset_slot_credit();
+	/* Credit restarts with the new FW; the backend already reset the slots */
+	nrc_hif_reset_credit();
 
 	/* FW reported ready: it is on the chip again (see nrc_fw.loaded) */
 	WRITE_ONCE(hdev->fw.loaded, true);
+
+	/* The errors counted while the old FW hung were handled by the chip
+	 * WDT: count afresh for the new FW, as nrc_nw_start() does.
+	 */
+	nrc_recovery_reset(hdev);
 
 	/* Set driver state to RUNNING - WDT recovery complete */
 	NRC_HIF_SET_DRV_STATE(hdev, NRC_DRV_RUNNING);
@@ -706,7 +711,7 @@ nrc_hal_handle_fw_ready_from_ps(struct nrc_spi_event_data *backend_event,
 	/* HAL handles HIF-level operations */
 	if (hdev->params->fw_name == NULL) {
 		/* It's for CSPI RAM Mode (no FW download) */
-		nrc_hif_reset_slot_credit();
+		nrc_hif_reset_credit();
 	}
 
 	/* Signal wake completion - this updates PS state machine via event */

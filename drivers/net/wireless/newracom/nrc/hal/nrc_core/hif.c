@@ -149,26 +149,23 @@ void nrc_hif_free(struct nrc_hif_device *hdev)
 }
 
 /**
- * nrc_hif_reset_slot_credit - Reset HIF slot and credit counters
+ * nrc_hif_reset_credit - Reset the HIF credit queues
  *
- * Initializes slot head/tail pointers and credit queues to zero.
- * Called during FW download, PS wake, and WDT recovery.
+ * Zeroes the per-AC credit counters for a new FW (download, PS wake, WDT
+ * recovery). The TX/RX slot pointers belong to the bus backend, which sets
+ * them to its initial values when it starts and when a new FW reports ready.
  */
-void nrc_hif_reset_slot_credit(void)
+void nrc_hif_reset_credit(void)
 {
 	struct nrc_hif_device *hdev = nrc_hal_core_get_hdev();
 	int ac;
 
 	if (!hdev) {
-		ERR_HIF("No HIF device for reset_slot_credit");
+		ERR_HIF("No HIF device for reset_credit");
 		return;
 	}
 
 	DBG_HIF("[%s] ps_state=%s", __func__, NRC_PS_STATE_STR(hdev));
-
-	/* Reset slot head/tail pointers */
-	hdev->slot[RX_SLOT].tail = hdev->slot[RX_SLOT].head = 0;
-	hdev->slot[TX_SLOT].tail = hdev->slot[TX_SLOT].head = 0;
 
 	/* Reset credit queues */
 	{
