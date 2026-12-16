@@ -613,6 +613,13 @@ int nrc_wim_update_tx_credit(struct nrc_hif_device *hdev, struct wim *wim,
 	if (credit_increased)
 		nrc_hal_trigger_event(&event);
 
+	/*
+	 * A frame that waits in the HAL queue for credit goes now. Not only
+	 * when a value is higher than in the report before: the frames sent
+	 * between the two reports can have taken as much as came back.
+	 */
+	nrc_hif_tx_credit_update(hdev);
+
 	return 0;
 }
 

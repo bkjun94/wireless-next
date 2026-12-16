@@ -201,6 +201,8 @@ struct BDF;
  * @frontend_count: Number of active frontends
  * @queue: WLAN TX SKB queues (0: frame, 1: wim)
  * @queue_pending: Pending WLAN TX queue counter
+ * @tx_seq: Counts what can let a queued frame go: a frame or WIM queued, the
+ *          FW's TX credit reported
  * @wim_waiting: Synchronous WIM requests awaiting a response
  * @work: WLAN TX work
  * @workqueue: WLAN TX workqueue
@@ -253,6 +255,7 @@ struct nrc_hif_device {
 	/* WLAN frontend TX path */
 	struct sk_buff_head queue[2]; /* 0: frame, 1: wim */
 	atomic_t queue_pending;
+	atomic_t tx_seq;
 	atomic_t wim_waiting;		/* sync WIM requests awaiting a response */
 	struct work_struct work; /* WLAN TX work */
 	struct workqueue_struct *workqueue; /* WLAN TX workqueue */
@@ -456,6 +459,8 @@ struct hif {
 #define HIF_TX_QUEUED 1
 #define HIF_TX_FAILED 2
 #define HIF_TX_PASSOVER 3
+/* nothing sent: the FW holds all the buffers of the frame's AC */
+#define HIF_TX_NO_CREDIT 4
 
 /* SKB Debug Macros - Runtime control via debugfs in hdev */
 

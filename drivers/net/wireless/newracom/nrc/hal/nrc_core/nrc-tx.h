@@ -29,6 +29,7 @@ void nrc_hif_wlan_work(struct work_struct *work);
  */
 void nrc_hif_mcp_work(struct work_struct *work);
 
+void nrc_hif_tx_credit_update(struct nrc_hif_device *hdev);
 void nrc_tx_flush_wq(struct nrc_hif_device *hdev);
 void nrc_tx_cleanup_queues(void);
 bool nrc_hal_tx_has_pending(void);

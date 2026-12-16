@@ -51,6 +51,7 @@ struct nrc_hif_device *nrc_hif_alloc(struct device *dev, void *priv,
 		skb_queue_head_init(&hdev->queue[i]);
 	}
 	atomic_set(&hdev->queue_pending, 0);
+	atomic_set(&hdev->tx_seq, 0);
 
 	/* Initialize MCP frontend wim and frame queue */
 	for (i = 0; i < ARRAY_SIZE(hdev->mcp_queue); i++) {
@@ -419,7 +420,8 @@ int nrc_hif_enqueue_skb(struct nrc_hif_device *hdev, struct sk_buff *skb)
 
 	NRC_SKB_TRACK_QUEUE(hdev, skb, hif->type, false);
 
-	/* Schedule work handler */
+	/* Schedule work handler (tx_seq tells a work that waits for credit) */
+	atomic_inc(&hdev->tx_seq);
 	if (atomic_cmpxchg(&hdev->queue_pending, 0, 1) == 0) {
 		queue_work(hdev->workqueue, &hdev->work);
 	}

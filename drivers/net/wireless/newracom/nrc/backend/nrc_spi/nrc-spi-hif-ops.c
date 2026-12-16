@@ -388,7 +388,7 @@ static int spi_hif_xmit(struct nrc_hif_device *hdev, struct sk_buff *skb)
 				SLOT_SYNC_UNLOCK();
 				VBS_HIF("TX Credit Shortage: ac=%d need=%d avail=%d front=%d rear=%d max=%d",
 					ac, nr_slot, avail, f, r, max);
-				return HIF_TX_FAILED;
+				return HIF_TX_NO_CREDIT;
 			}
 		}
 	}

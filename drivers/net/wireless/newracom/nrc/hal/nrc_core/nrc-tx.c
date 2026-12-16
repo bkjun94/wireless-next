@@ -75,11 +75,14 @@ static void nrc_hif_update_loopback_debug_time(struct nrc_hif_device *hdev,
  * enum nrc_xmit_result - Result codes for SKB transmission
  * @XMIT_OK: Successfully transmitted and freed
  * @XMIT_REQUEUE: Transmission failed, caller should requeue SKB
+ * @XMIT_NO_CREDIT: Not sent, the FW holds all the buffers of the frame's AC:
+ *                  caller should requeue SKB and wait for credit
  * @XMIT_DROPPED: SKB was freed due to signal interrupt or no FW loaded
  */
 enum nrc_xmit_result {
 	XMIT_OK,
 	XMIT_REQUEUE,
+	XMIT_NO_CREDIT,
 	XMIT_DROPPED,
 };
 
@@ -98,6 +101,7 @@ enum nrc_xmit_result {
  * in nrc_hal_remove() from draining.
  *
  * Return: XMIT_OK on success, XMIT_REQUEUE if caller should retry,
+ *         XMIT_NO_CREDIT if caller should retry once the FW has credit,
  *         XMIT_DROPPED if SKB was freed due to interrupt or no FW loaded.
  */
 static enum nrc_xmit_result nrc_hif_xmit_skb(struct nrc_hif_device *hdev,
@@ -152,6 +156,8 @@ static enum nrc_xmit_result nrc_hif_xmit_skb(struct nrc_hif_device *hdev,
 	nrc_hif_update_loopback_debug_time(hdev, skb);
 
 	ret = nrc_hif_ops_xmit(skb);
+	if (ret == HIF_TX_NO_CREDIT)
+		return XMIT_NO_CREDIT;
 	if (ret != HIF_TX_COMPLETE) {
 		VBS_HIF("HIF: xmit failed (%d), requeue skb", ret);
 
@@ -204,6 +210,26 @@ static void nrc_hif_reschedule_work(atomic_t *pending, bool has_data,
 		if (atomic_cmpxchg(pending, 0, 1) == 0)
 			queue_work(wq, work);
 	}
+}
+
+/**
+ * nrc_hif_tx_credit_update - The FW's TX credit was reported
+ * @hdev: HIF device
+ *
+ * Runs the WLAN TX work again when it left a frame queued for lack of credit
+ * (see nrc_hif_wlan_work). Called for every credit report, from the context
+ * that read the FW's status.
+ */
+void nrc_hif_tx_credit_update(struct nrc_hif_device *hdev)
+{
+	atomic_inc(&hdev->tx_seq);
+
+	if (!hdev->workqueue || NRC_PS_IS_WAKING(hdev) ||
+	    NRC_PS_IS_SLEEPING(hdev))
+		return;
+	nrc_hif_reschedule_work(&hdev->queue_pending,
+				nrc_hif_queue_has_sendable(hdev),
+				hdev->workqueue, &hdev->work);
 }
 
 /**
@@ -296,15 +322,23 @@ static struct sk_buff *nrc_hif_dequeue_wlan_skb(struct nrc_hif_device *hdev,
  *
  * Handles transmission of WLAN frames and WIM commands through the HIF layer.
  * Processes queues in priority order (WIM first) with deauth frame prioritization.
+ *
+ * A frame the FW has no credit for stays at the head of its queue, and the
+ * work ends without queueing itself: the next credit report
+ * (nrc_hif_tx_credit_update) or the next frame or WIM queued runs it again.
+ * tx_seq, read before the queues, tells that one of them came while the work
+ * ran, when it could not queue the work (queue_pending was set).
  */
 void nrc_hif_wlan_work(struct work_struct *work)
 {
 	struct nrc_hif_device *hdev;
 	struct sk_buff *skb, *skb_frame = NULL;
 	enum nrc_xmit_result xret;
-	int i;
+	bool retry = false, no_credit = false;
+	int i, seq;
 
 	hdev = container_of(work, struct nrc_hif_device, work);
+	seq = atomic_read(&hdev->tx_seq);
 
 	/* Defer to MCP if it has priority */
 	if (NRC_PARAM_MCP_PRIORITY(hdev) && atomic_read(&hdev->mcp_active)) {
@@ -359,8 +393,12 @@ void nrc_hif_wlan_work(struct work_struct *work)
 			}
 
 			xret = nrc_hif_xmit_skb(hdev, skb);
-			if (xret == XMIT_REQUEUE) {
+			if (xret == XMIT_REQUEUE || xret == XMIT_NO_CREDIT) {
 				skb_queue_head(&hdev->queue[i], skb);
+				if (xret == XMIT_NO_CREDIT)
+					no_credit = true;
+				else
+					retry = true;
 				break;
 			}
 			if (xret == XMIT_DROPPED)
@@ -375,6 +413,15 @@ void nrc_hif_wlan_work(struct work_struct *work)
 	}
 
 	atomic_set(&hdev->queue_pending, 0);
+
+	/*
+	 * Only credit is missing and nothing came meanwhile: wait for it.
+	 * Queueing the work here would retry without a pause, with no SPI
+	 * access, until the FW's status is read - on a single CPU by the
+	 * thread this work keeps from running.
+	 */
+	if (no_credit && !retry && atomic_read(&hdev->tx_seq) == seq)
+		return;
 
 	/* Prevent work rescheduling during PS state transitions */
 	if (!NRC_PS_IS_WAKING(hdev) && !NRC_PS_IS_SLEEPING(hdev)) {
@@ -433,7 +480,8 @@ void nrc_hif_mcp_work(struct work_struct *work)
 			}
 
 			xret = nrc_hif_xmit_skb(hdev, skb);
-			if (xret == XMIT_REQUEUE) {
+			/* (no credit check for MCP frames) */
+			if (xret == XMIT_REQUEUE || xret == XMIT_NO_CREDIT) {
 				skb_queue_head(&hdev->mcp_queue[i], skb);
 				break;
 			}
