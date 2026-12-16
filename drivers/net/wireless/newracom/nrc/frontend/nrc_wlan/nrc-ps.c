@@ -37,8 +37,7 @@ static DEFINE_MUTEX(ps_set_mode);
  *   AP+STA: FW power-save engine is shared and cannot operate correctly
  *           while an AP VIF is serving clients. PS sleep is suppressed.
  *   AP+AP : Same — both APs must stay awake to send beacons.
- *   STA+STA: PS is allowed, but FW tracks only a single VIF (vif_id=0).
- *            Only STA0's PS setting is honoured by the firmware.
+ *   STA+STA: Suppressed too, see nrc_ps_is_single_sta_vif0().
  */
 static bool nrc_has_active_ap_vif(struct nrc *nw)
 {
@@ -74,6 +73,30 @@ void nrc_ps_bcn_mon_restart(struct nrc *nw)
 }
 
 /**
+ * nrc_ps_is_single_sta_vif0 - Check if the only VIF is a STA on vif 0
+ * @nw: NRC structure
+ *
+ * Returns: true if vif 0 is a STA and no other VIF is in use.
+ *
+ * FW keeps the PS state and the retention it recovers from (after sleep
+ * or WDT) for vif 0 only, so it answers any other VIF set, STA+STA or a
+ * STA left alone on vif 1, with FAILED_TO_ENTER_PS. Check the same here
+ * so the request is never sent. A monitor VIF takes a slot but no FW role.
+ */
+static bool nrc_ps_is_single_sta_vif0(struct nrc *nw)
+{
+	int i;
+
+	if (!nw->vif[0] || nw->vif[0]->type != NL80211_IFTYPE_STATION)
+		return false;
+	for (i = 1; i < ARRAY_SIZE(nw->vif); i++) {
+		if (nw->vif[i] && nw->vif[i]->type != NL80211_IFTYPE_MONITOR)
+			return false;
+	}
+	return true;
+}
+
+/**
  * nrc_ps_set_mode - Set power save mode
  * @nw: NRC structure
  * @mode: Power save mode (NRC_PS_NONE for wake, others for sleep)
@@ -100,6 +123,13 @@ int nrc_ps_set_mode(struct nrc *nw, enum NRC_PS_MODE mode, u64 timeout,
 	 */
 	if (mode != NRC_PS_NONE && nrc_has_active_ap_vif(nw)) {
 		INFO_PS("PS sleep suppressed: AP VIF active (concurrent mode)");
+		return 0;
+	}
+
+	/* Idle mode (NONTIM, -1) keeps no connection: FW allows any VIF set */
+	if (mode != NRC_PS_NONE && !nrc_ps_is_single_sta_vif0(nw) &&
+	    !(mode == NRC_PS_DEEPSLEEP_NONTIM && timeout == (u64)-1)) {
+		INFO_PS("PS sleep suppressed: needs a single STA on vif 0");
 		return 0;
 	}
 
@@ -361,10 +391,12 @@ void nrc_ps_dyn_start(struct nrc *nw, int busy_delay_ms,
 		return;
 
 	/* Concurrent PS policy: do not start the idle timer when an AP VIF
-	 * is active.  nrc_ps_set_mode() carries the same guard, so even if
-	 * the timer fires it would be a no-op — but stopping here is cleaner.
+	 * is active or vif 0 is not the only STA.  nrc_ps_set_mode() carries
+	 * the same guard, so even if the timer fires it would be a no-op — but
+	 * stopping here is cleaner.  nrc_mac_remove_interface() re-arms it once
+	 * a STA is left alone on vif 0.
 	 */
-	if (nrc_has_active_ap_vif(nw))
+	if (nrc_has_active_ap_vif(nw) || !nrc_ps_is_single_sta_vif0(nw))
 		return;
 
 	/* Suppress plain re-arm while a busy-guard is still active */

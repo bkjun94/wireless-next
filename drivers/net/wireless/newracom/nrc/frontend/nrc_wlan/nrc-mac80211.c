@@ -1537,6 +1537,15 @@ static void nrc_mac_remove_interface(struct ieee80211_hw *hw,
 	if (vif->type == NL80211_IFTYPE_AP) {
 		nrc_twt_sched_stop(nw, vif);
 	}
+
+	/*
+	 * Deep sleep is driver-managed and its timer is held off while another
+	 * VIF is in use: re-arm it when an associated STA is left on vif 0.
+	 * nrc_ps_dyn_start() checks the remaining VIF set.
+	 */
+	if (nw->params->power_save >= NRC_PS_DEEPSLEEP_TIM && nw->vif[0] &&
+	    to_i_vif(nw->vif[0])->associated)
+		nrc_ps_dyn_start(nw, 0, NRC_PS_REASON_DRV_STA_REMOVE);
 	DBG_MAC("%s:end", __func__);
 }
 
