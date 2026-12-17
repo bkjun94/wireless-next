@@ -2,13 +2,12 @@
 
 # Newracom NRC7394 802.11ah (HaLow) driver
 
-Modular Linux kernel driver for the Newracom NRC7394 Wi-Fi HaLow
-(IEEE 802.11ah / S1G) chipset attached over SPI. It is built from a SPI
-backend, a HAL core and frontends, packed into one to three modules (see
-Module layout).
+Three-layer modular Linux kernel driver for the Newracom NRC7394 Wi-Fi HaLow
+(IEEE 802.11ah / S1G) chipset attached over SPI.
 
-The same source is also kept outside a kernel tree, with a build wrapper,
-developer documentation and scripts (see Out-of-tree source only).
+This directory contains the driver source only. Firmware, board-data files,
+userland tools, test packages and developer documentation are distributed
+separately.
 
 ## Modules
 
@@ -29,30 +28,12 @@ developer documentation and scripts (see Out-of-tree source only).
 Layers communicate only through the interface and callback structures
 declared in `common/`; no layer includes another layer's private headers.
 
-### Module layout
-
-The same layers can be packed into fewer modules (`Module layout` in
-Kconfig). The code is the same in every layout.
-
-| Layout | Kconfig                    | Modules |
-|--------|----------------------------|---------|
-| 3      | `CONFIG_NRC7394_LAYERS_3` (default) | nrc_spi, nrc_core, nrc_wlan, nrc_wlan_ext, nrc-mcp |
-| 2      | `CONFIG_NRC7394_LAYERS_2`  | nrc_spi (SPI backend and HAL core), nrc_wlan, nrc_wlan_ext, nrc-mcp |
-| 1      | `CONFIG_NRC7394_LAYERS_1`  | nrc (every layer, the MCP frontend, and the WLAN extension with `CONFIG_NRC7394_WLAN_EXT`) |
-
-In layouts 2 and 1 the modules are built in this directory by
-`assembly/layers.mk`, and `assembly/nrc-assembly.c` starts the layers they
-hold. Module parameters keep their names; with the driver built in, their
-prefix is the module name (`nrc_spi.`, `nrc.`).
-
 ## Directory layout
 
 ```
 nrc/
 ├── Kconfig                 CONFIG_NRC7394 and its CONFIG_NRC7394_* options
-├── Makefile                Kbuild entry (recurses into the layers below);
-│                           named Kbuild in the out-of-tree source
-├── assembly/               Layouts 2 and 1: layers.mk and the module registration
+├── Makefile                Kbuild entry (recurses into the layers below)
 ├── common/                 Shared headers and cross-layer interfaces
 ├── backend/
 │   ├── dts/                Example device-tree overlay
@@ -70,20 +51,19 @@ nrc/
 ```
 Device Drivers -> Network device support -> Wireless LAN
   -> Newracom NRC7394 802.11ah HaLow driver (modular)   [CONFIG_NRC7394=m]
-     -> Module layout                                    [CONFIG_NRC7394_LAYERS_3/2/1]
-     -> NRC7394 MCP frontend (nrc-mcp.ko)                [CONFIG_NRC7394_MCP]
+     -> NRC7394 MCP Frontend (nrc_mcp.ko)                [CONFIG_NRC7394_MCP]
      -> NRC7394 WLAN extension (nrc_wlan_ext.ko)         [CONFIG_NRC7394_WLAN_EXT]
      -> Enable debug support                             [CONFIG_NRC7394_DEBUG]
      -> IBSS (ad-hoc) mode                               [CONFIG_NRC7394_IBSS]
      -> TX power set by iw/iwconfig                      [CONFIG_NRC7394_IW_TXPOWER]
-     -> Pass vendor IEs from unassociated peers          [CONFIG_NRC7394_VENDOR_IE_FROM_ANY_PEER]
 ```
 
 Dependencies: `CONFIG_MAC80211`, `CONFIG_SPI`, `CONFIG_FW_LOADER`.
 
 ## Building
 
-Inside a kernel tree the driver is built by Kbuild like any other driver:
+The driver is built by the kernel build system (Kbuild) like any other
+in-tree driver; there is no separate out-of-tree build.
 
 ```sh
 make menuconfig                                  # enable CONFIG_NRC7394=m
@@ -96,7 +76,15 @@ To rebuild only this directory in a configured tree:
 make -j$(nproc) M=drivers/net/wireless/newracom/nrc modules
 ```
 
-`CONFIG_NRC7394_DEBUG` enables the driver's debug output and the
+If the tree's configuration does not select the driver, the options can be
+given on the command line instead:
+
+```sh
+make -j$(nproc) M=drivers/net/wireless/newracom/nrc \
+     CONFIG_NRC7394=m CONFIG_NRC7394_MCP=m CONFIG_NRC7394_WLAN_EXT=m modules
+```
+
+`CONFIG_NRC7394_DEBUG=y` enables the driver's debug output and the
 debug-only interfaces; the kernel's own debug-info options control symbols.
 
 ## Firmware and board data
@@ -104,8 +92,8 @@ debug-only interfaces; the kernel's own debug-info options control symbols.
 The driver loads its firmware and board-data files through the kernel
 firmware loader (`request_firmware()`), so they must be present under
 `/lib/firmware`. The file names are given by the `fw_name` and `bd_name`
-module parameters of the frontend module (`nrc_wlan` or `nrc-mcp`). The
-firmware and board-data files are distributed separately.
+module parameters of the frontend module (`nrc_wlan` or `nrc-mcp`). The firmware files themselves are
+not part of this tree.
 
 ## Loading
 
@@ -117,9 +105,6 @@ modprobe nrc_wlan          # loads nrc_spi -> nrc_core -> nrc_wlan
 modprobe nrc_wlan_ext      # optional WLAN extension
 modprobe nrc-mcp           # optional MCP frontend
 ```
-
-These are the layout 3 names; in layout 2 `nrc_spi` holds the HAL core
-(there is no `nrc_core`), and layout 1 is `modprobe nrc` alone.
 
 Module parameters can be set on the command line or in `/etc/modprobe.d/`.
 Use `modinfo nrc_spi`, `modinfo nrc_core` and `modinfo nrc_wlan` to list the
@@ -137,27 +122,10 @@ modprobe -r nrc_spi
 ## Debugging
 
 Runtime debug controls are exposed through debugfs: the SPI, HAL core and
-MCP layers under `/sys/kernel/debug/nrc/<spi device>/` (for example
-`core/skb_stats`), the mac80211 frontend under its wiphy directory
-`/sys/kernel/debug/ieee80211/phyN/` (for example `debug_mask`).
+MCP layers under `/sys/kernel/debug/nrc/<spi device>/`, the mac80211
+frontend under its wiphy directory `/sys/kernel/debug/ieee80211/phyN/`
+(for example `debug_mask` and `skb_stats`).
 Kernel log output can be followed with `dmesg -wH`.
-
-## Out-of-tree source only (not part of the kernel tree)
-
-Outside a kernel tree the driver comes with files that a kernel tree does
-not hold:
-
-- A wrapper `Makefile` for building outside a kernel tree on kernels 5.10
-  and later: `make` (native), `make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu-`,
-  with `KDIR=`, `LAYERS=3|2|1`, `DEBUG=y`, `IBSS=y`, `IW_TXPOWER=n`,
-  `WLAN_EXT=n`, `VENDOR_IE_FROM_ANY_PEER=n` selecting the kernel and the
-  options.
-- Developer documentation under `docs/` (start at `docs/000_Index.md`),
-  with the architecture, layer, power-management and firmware-lifecycle
-  descriptions.
-- Scripts under `scripts/`: deployment to a board
-  (`scripts/build-tools/deploy-modules.sh`) and a debug helper
-  (`scripts/debug/debug.sh`).
 
 ## License
 

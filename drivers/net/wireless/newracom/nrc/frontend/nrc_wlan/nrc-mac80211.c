@@ -17,7 +17,6 @@
 #include <linux/slab.h>
 #include <linux/spinlock.h>
 #include <linux/timer.h>
-#include <linux/version.h>
 
 /* Linux networking headers */
 #include <net/dst.h>
@@ -692,37 +691,21 @@ static void nrc_assoc_h_basic(struct ieee80211_hw *hw,
 {
 	struct nrc *nw __maybe_unused = hw->priv;
 	struct nrc_vif *i_vif = to_i_vif(vif);
-#ifdef NRC_USE_VIF_CFG
 	struct ieee80211_vif_cfg *vif_cfg = &vif->cfg;
-#endif
 	struct ieee80211_chanctx_conf *conf;
 
 	enum nl80211_band band;
 
-#ifdef NRC_USE_VIF_CFG
 	DBG_MAC("%s: aid=%u, bssid=%pM", __func__, vif_cfg->aid, info->bssid);
 	i_vif->aid = vif_cfg->aid;
-#else
-	DBG_MAC("%s: aid=%u, bssid=%pM", __func__, info->aid, info->bssid);
-	i_vif->aid = info->aid;
-#endif
 
-#ifdef NRC_USE_VIF_CFG
 	nrc_hal_ops_wim_skb_add_tlv(skb, WIM_TLV_AID, sizeof(vif_cfg->aid),
 				    &vif_cfg->aid);
-#else
-	nrc_hal_ops_wim_skb_add_tlv(skb, WIM_TLV_AID, sizeof(info->aid),
-				    &info->aid);
-#endif
 	nrc_hal_ops_wim_skb_add_tlv(skb, WIM_TLV_BSSID, ETH_ALEN,
 				    (void *)info->bssid);
 
 	/* Enable later when rate adaptation is supported in the target */
-#ifdef NRC_USE_BSS_CHAN_CONF
 	conf = rcu_dereference(vif->bss_conf.chanctx_conf);
-#else
-	conf = rcu_dereference(vif->chanctx_conf);
-#endif /* ifdef NRC_USE_BSS_CHAN_CONF */
 	if (!conf) {
 		WARN_MAC("%s: chanctx_conf is NULL, skipping band TLV",
 			 __func__);
@@ -730,15 +713,9 @@ static void nrc_assoc_h_basic(struct ieee80211_hw *hw,
 	}
 	band = conf->def.chan->band;
 
-#ifdef NRC_SUPPORT_LINK_STA
 	nrc_hal_ops_wim_skb_add_tlv(skb, WIM_TLV_SUPPORTED_RATES,
 				    sizeof(sta->deflink.supp_rates[band]),
 				    &sta->deflink.supp_rates[band]);
-#else
-	nrc_hal_ops_wim_skb_add_tlv(skb, WIM_TLV_SUPPORTED_RATES,
-				    sizeof(sta->supp_rates[band]),
-				    &sta->supp_rates[band]);
-#endif /* ifdef NRC_SUPPORT_LINK_STA */
 	nrc_hal_ops_wim_skb_add_tlv(skb, WIM_TLV_BASIC_RATE,
 				    sizeof(info->basic_rates),
 				    &info->basic_rates);
@@ -748,11 +725,7 @@ static void nrc_assoc_h_ht(struct ieee80211_hw *hw, struct ieee80211_vif *vif,
 			   struct ieee80211_bss_conf *bss_conf,
 			   struct ieee80211_sta *sta, struct sk_buff *skb)
 {
-#ifdef NRC_SUPPORT_LINK_STA
 	struct ieee80211_sta_ht_cap *ht_cap = &sta->deflink.ht_cap;
-#else
-	struct ieee80211_sta_ht_cap *ht_cap = &sta->ht_cap;
-#endif /* ifdef NRC_SUPPORT_LINK_STA */
 
 	/* Assumption: ht_cap->ht_supported is false if HT Capabilities
 	 * element is not included in the Association Response frame
@@ -781,7 +754,6 @@ static void nrc_assoc_h_phymode(struct ieee80211_hw *hw,
 	struct nrc *nw = hw->priv;
 	u8 phymode;
 
-#ifdef NRC_SUPPORT_LINK_STA
 	/* HT_MF, non-HT, 11b */
 	if (sta->deflink.ht_cap.ht_supported)
 		phymode = PHY_HT_MF;
@@ -791,17 +763,6 @@ static void nrc_assoc_h_phymode(struct ieee80211_hw *hw,
 		phymode = PHY_HT_NONE;
 	else
 		phymode = PHY_11B;
-#else
-	/* HT_MF, non-HT, 11b */
-	if (sta->ht_cap.ht_supported)
-		phymode = PHY_HT_MF;
-	else if (nw->band == NL80211_BAND_5GHZ)
-		phymode = PHY_HT_NONE;
-	else if (sta->supp_rates[NL80211_BAND_2GHZ] >> 4)
-		phymode = PHY_HT_NONE;
-	else
-		phymode = PHY_11B;
-#endif /* ifdef NRC_SUPPORT_LINK_STA */
 
 	DBG_MAC("%s: phy mode=%s", __func__, phymodestr[phymode]);
 
@@ -873,11 +834,7 @@ static int __nrc_vendor_update_beacon(struct ieee80211_hw *hw,
 		return -EOPNOTSUPP;
 	i_vif = to_i_vif(vif);
 
-#ifdef NRC_USE_LINK_ID
 	b = ieee80211_beacon_get_template(hw, vif, NULL, vif->bss_conf.link_id);
-#else
-	b = ieee80211_beacon_get_template(hw, vif, NULL);
-#endif /* ifdef NRC_USE_LINK_ID */
 	if (!b)
 		return -EINVAL;
 
@@ -1097,11 +1054,7 @@ static int nrc_mac_start(struct ieee80211_hw *hw)
 }
 
 /* mac80211 passes the suspend flag to .stop from 6.11 on. */
-#if KERNEL_VERSION(6, 11, 0) <= LINUX_VERSION_CODE
-static void nrc_mac_stop(struct ieee80211_hw *hw, bool suspend)
-#else
 static void nrc_mac_stop(struct ieee80211_hw *hw)
-#endif
 {
 	struct nrc *nw = hw->priv;
 	struct nrc_hif_device *hdev = nw->hdev;
@@ -1902,18 +1855,6 @@ static void nrc_mac_add_tlv_channel(struct sk_buff *skb,
 static int nrc_mac_ps_idle_ms(struct nrc *nw, struct ieee80211_vif *vif,
 			      bool conf_set)
 {
-#if KERNEL_VERSION(6, 0, 0) > LINUX_VERSION_CODE
-	struct wireless_dev *wdev = vif ? ieee80211_vif_to_wdev(vif) : NULL;
-	int user = wdev ? wdev->ps_timeout : -1;
-	int ms = nw->hw->conf.dynamic_ps_timeout;
-
-	if (!conf_set)
-		ms = user;
-	else if (ms == NRC_MAC80211_DEF_PS_TIMEOUT_MS && user < 0)
-		ms = 0;
-	if (ms > 0)
-		return ms;
-#endif
 	return NRC_PS_DEFAULT_TIMEOUT_MS;
 }
 
@@ -2197,11 +2138,7 @@ static void nrc_bss_handle_assoc(struct ieee80211_hw *hw,
 	struct nrc_vif *i_vif = to_i_vif(vif);
 	bool assoc;
 
-#ifdef NRC_USE_VIF_CFG
 	assoc = vif->cfg.assoc;
-#else
-	assoc = info->assoc;
-#endif
 
 	if (assoc) {
 		nrc_bss_assoc(hw, vif, info, skb);
@@ -2416,11 +2353,7 @@ static void nrc_bss_handle_ps(struct ieee80211_hw *hw,
 		return;
 	}
 
-#ifdef NRC_USE_VIF_CFG
 	ps_on = vif->cfg.ps;
-#else
-	ps_on = info->ps;
-#endif
 
 	if (nw->params->power_save >= NRC_PS_DEEPSLEEP_TIM) {
 		/* PS runs on a single STA on vif 0 only (nrc_ps_set_mode) */
@@ -2449,11 +2382,7 @@ static void nrc_bss_handle_ps(struct ieee80211_hw *hw,
 static void nrc_mac_bss_info_changed(struct ieee80211_hw *hw,
 				     struct ieee80211_vif *vif,
 				     struct ieee80211_bss_conf *info,
-#if KERNEL_VERSION(6, 0, 0) <= LINUX_VERSION_CODE
 				     u64 changed)
-#else
-				     u32 changed)
-#endif
 {
 	struct nrc *nw = hw->priv;
 	struct nrc_hif_device *hdev = nw->hdev;
@@ -2518,15 +2447,9 @@ static void nrc_mac_bss_info_changed(struct ieee80211_hw *hw,
 		nrc_vendor_update_beacon(hw, vif);
 
 	if (changed & BSS_CHANGED_SSID) {
-#ifdef NRC_USE_VIF_CFG
 		DBG_MAC("ssid=%s", vif->cfg.ssid);
 		nrc_hal_ops_wim_skb_add_tlv(skb, WIM_TLV_SSID,
 					    vif->cfg.ssid_len, vif->cfg.ssid);
-#else
-		DBG_MAC("ssid=%s", info->ssid);
-		nrc_hal_ops_wim_skb_add_tlv(skb, WIM_TLV_SSID, info->ssid_len,
-					    info->ssid);
-#endif
 	}
 
 	if (changed & BSS_CHANGED_ERP) {
@@ -2594,12 +2517,8 @@ static void nrc_mac_bss_info_changed(struct ieee80211_hw *hw,
  *
  * Return: 0 on success, negative errno on failure.
  */
-#ifdef NRC_USE_LINK_ID
 static int nrc_mac_start_ap(struct ieee80211_hw *hw, struct ieee80211_vif *vif,
 			    struct ieee80211_bss_conf *link_conf)
-#else
-static int nrc_mac_start_ap(struct ieee80211_hw *hw, struct ieee80211_vif *vif)
-#endif
 {
 	struct nrc *nw = hw->priv;
 	struct nrc_hif_device *hdev = nw->hdev;
@@ -2615,19 +2534,11 @@ static int nrc_mac_start_ap(struct ieee80211_hw *hw, struct ieee80211_vif *vif)
 		return -EINVAL;
 	}
 
-#if KERNEL_VERSION(6, 9, 0) <= LINUX_VERSION_CODE
-	if (!vif->bss_conf.chanreq.oper.chan) {
-		ERR_STATE(
-			"start_ap: channel not configured (chanreq.oper.chan is NULL)");
-		return -EINVAL;
-	}
-#else
 	if (!vif->bss_conf.chandef.chan) {
 		ERR_STATE(
 			"start_ap: channel not configured (chandef.chan is NULL)");
 		return -EINVAL;
 	}
-#endif
 
 	/* Send beacon template to firmware */
 	ret = nrc_vendor_update_beacon(hw, vif);
@@ -2666,12 +2577,8 @@ static int nrc_mac_start_ap(struct ieee80211_hw *hw, struct ieee80211_vif *vif)
  *
  * Called when the AP interface is stopped.  Disables beaconing in firmware.
  */
-#ifdef NRC_USE_LINK_ID
 static void nrc_mac_stop_ap(struct ieee80211_hw *hw, struct ieee80211_vif *vif,
 			    struct ieee80211_bss_conf *link_conf)
-#else
-static void nrc_mac_stop_ap(struct ieee80211_hw *hw, struct ieee80211_vif *vif)
-#endif
 {
 	struct nrc *nw = hw->priv;
 	struct nrc_hif_device *hdev = nw->hdev;
@@ -3006,11 +2913,7 @@ static u16 convert_usf(u32 interval)
 	return interval_usf;
 }
 
-#ifdef NRC_SUPPORT_LINK_STA
 #define nrc_sta_txpwr(sta)	(&(sta)->deflink.txpwr)
-#else
-#define nrc_sta_txpwr(sta)	(&(sta)->txpwr)
-#endif
 
 static int nrc_mac_sta_set_txpwr(struct ieee80211_hw *hw,
 				 struct ieee80211_vif *vif,
@@ -3195,13 +3098,8 @@ static int nrc_mac_set_tim(struct ieee80211_hw *hw, struct ieee80211_sta *sta,
 	tim->set = set;
 
 	if (!nrc_mac_is_s1g(nw->hdev)) {
-#ifdef NRC_USE_LINK_ID
 		struct sk_buff *b = ieee80211_beacon_get_template(
 			hw, i_sta->vif, NULL, i_sta->vif->bss_conf.link_id);
-#else
-		struct sk_buff *b =
-			ieee80211_beacon_get_template(hw, i_sta->vif, NULL);
-#endif
 		if (b) {
 			/* Track beacon template SKB from mac80211 (count_only, will be freed below) */
 			NRC_SKB_TRACK_ALLOC(nw->hdev, b, HIF_TYPE_FRAME, false,
@@ -3221,9 +3119,7 @@ static int nrc_mac_set_tim(struct ieee80211_hw *hw, struct ieee80211_sta *sta,
 static u16 mac80211_to_nrc_aci_map[4] = {3, 2, 1, 0};
 
 static int nrc_mac_conf_tx(struct ieee80211_hw *hw, struct ieee80211_vif *vif,
-#ifdef NRC_USE_LINK_ID
 			   unsigned int link_id,
-#endif
 			   u16 ac, const struct ieee80211_tx_queue_params *params)
 {
 	struct nrc *nw = hw->priv;
@@ -3329,12 +3225,8 @@ static int nrc_mac_ampdu_action(struct ieee80211_hw *hw,
 	switch (action) {
 	case IEEE80211_AMPDU_TX_START:
 		DBG_AMPDU("action: TX_START");
-#ifdef NRC_SUPPORT_LINK_STA
 		if (!nw->hdev->ampdu_supported ||
 		    !sta->deflink.ht_cap.ht_supported) {
-#else
-		if (!nw->hdev->ampdu_supported || !sta->ht_cap.ht_supported) {
-#endif
 			ret = -EOPNOTSUPP;
 			goto out;
 		}
@@ -3358,7 +3250,6 @@ static int nrc_mac_ampdu_action(struct ieee80211_hw *hw,
 		i_sta->tx_ba_session[tid].ba_req_last_jiffies = jiffies;
 		i_sta->tx_ba_session[tid].addba_jiffies = jiffies;
 		ieee80211_start_tx_ba_cb_irqsafe(vif, sta->addr, tid);
-#ifdef NRC_SUPPORT_AMPDU_TX_DELAY_ADDBA
 		/*
 		 * Kernel >= 6.2: returning 0 from TX_START makes mac80211
 		 * send ADDBA immediately in the same call stack, which races
@@ -3368,7 +3259,6 @@ static int nrc_mac_ampdu_action(struct ieee80211_hw *hw,
 		 * which checks STOPPING/WANT_STOP gracefully.
 		 */
 		ret = IEEE80211_AMPDU_TX_START_DELAY_ADDBA;
-#endif
 		break;
 	case IEEE80211_AMPDU_TX_STOP_FLUSH:
 		DBG_AMPDU("action: TX_STOP_FLUSH");
@@ -3759,11 +3649,7 @@ static int __nrc_mac_hw_scan(struct ieee80211_hw *hw, struct ieee80211_vif *vif,
 			if (!ap_vif || ap_vif == vif ||
 			    ap_vif->type != NL80211_IFTYPE_AP)
 				continue;
-#ifdef NRC_USE_BSS_CHAN_CONF
 			ctx = rcu_dereference(ap_vif->bss_conf.chanctx_conf);
-#else
-			ctx = rcu_dereference(ap_vif->chanctx_conf);
-#endif
 			if (ctx && ctx->def.chan) {
 				INFO_MAC(
 					"%s: VIF%d restricting scan to AP ch %d MHz (ap+sta concurrent)",
@@ -3805,11 +3691,7 @@ static int __nrc_mac_hw_scan(struct ieee80211_hw *hw, struct ieee80211_vif *vif,
 			if (!ap_vif || ap_vif == vif ||
 			    ap_vif->type != NL80211_IFTYPE_AP)
 				continue;
-#ifdef NRC_USE_BSS_CHAN_CONF
 			ctx = rcu_dereference(ap_vif->bss_conf.chanctx_conf);
-#else
-			ctx = rcu_dereference(ap_vif->chanctx_conf);
-#endif
 			if (ctx && ctx->def.chan) {
 				ap_def = ctx->def;
 				found = true;
@@ -4297,9 +4179,7 @@ static void nrc_mac_channel_policy(void *data, u8 *mac,
 	struct cfg80211_chan_def *chan_to_follow =
 		(struct cfg80211_chan_def *)data;
 	struct wireless_dev *wdev;
-#ifdef NRC_USE_LINK_ID
 	struct cfg80211_chan_def *chandef;
-#endif
 
 	if (!vif)
 		return;
@@ -4311,24 +4191,15 @@ static void nrc_mac_channel_policy(void *data, u8 *mac,
 
 	if (!chan_to_follow || !chan_to_follow->chan)
 		return;
-#ifdef NRC_USE_LINK_ID
 	chandef = wdev_chandef(wdev, vif->bss_conf.link_id);
 	if (chandef && chandef->chan &&
 	    chandef->chan->center_freq == chan_to_follow->chan->center_freq)
-#else
-	if (wdev->chandef.chan && wdev->chandef.chan->center_freq ==
-					  chan_to_follow->chan->center_freq)
-#endif /* ifdef NRC_USE_LINK_ID */
 		return;
 
 	if (!(vif->type == NL80211_IFTYPE_STATION ||
 	      vif->type == NL80211_IFTYPE_MESH_POINT))
 		return;
-#ifdef NRC_USE_VIF_CFG
 	if (vif->cfg.assoc)
-#else
-	if (vif->bss_conf.assoc)
-#endif
 		return;
 
 	skb = nrc_hal_ops_wim_alloc_skb_vif(vif, WIM_CMD_SET, WIM_MAX_SIZE);
@@ -4409,14 +4280,9 @@ static int nrc_pre_channel_switch(struct ieee80211_hw *hw,
 	return 0;
 }
 
-#if KERNEL_VERSION(6, 7, 0) <= LINUX_VERSION_CODE
 static int nrc_post_channel_switch(struct ieee80211_hw *hw,
 				   struct ieee80211_vif *vif,
 				   struct ieee80211_bss_conf *bss_conf)
-#else
-static int nrc_post_channel_switch(struct ieee80211_hw *hw,
-				   struct ieee80211_vif *vif)
-#endif
 {
 	DBG_STATE("[%s, %d] Channel switch complete", __func__, __LINE__);
 	return 0;
@@ -4501,11 +4367,7 @@ void nrc_sta_csa_work(struct work_struct *work)
 	spin_unlock_irqrestore(&nrc_sta_csa_lock, flags);
 	DBG_STATE("switch to %u MHz: count %u ran out %u ms ago, completed by the driver",
 		  c.freq, c.count, jiffies_to_msecs(jiffies - c.at));
-#if KERNEL_VERSION(6, 7, 0) <= LINUX_VERSION_CODE
 	ieee80211_chswitch_done(vif, true, vif->bss_conf.link_id);
-#else
-	ieee80211_chswitch_done(vif, true);
-#endif
 }
 
 static void nrc_channel_switch(struct ieee80211_hw *hw,
@@ -4826,29 +4688,6 @@ const char *nrc_mac_get_scan_status_str(struct nrc *nw)
 }
 EXPORT_SYMBOL_IF_WLAN_EXT(nrc_mac_get_scan_status_str);
 
-#ifdef NRC_USE_RADIO_IDX
-/*
- * Kernel 6.17+ passes a radio index to these callbacks. NRC7394 is a
- * single-radio device, so the index is ignored.
- */
-static int nrc_mac_config_radio(struct ieee80211_hw *hw, int radio_idx,
-				u32 changed)
-{
-	return nrc_mac_config(hw, changed);
-}
-
-static int nrc_mac_set_rts_threshold_radio(struct ieee80211_hw *hw,
-					   int radio_idx, u32 value)
-{
-	return nrc_mac_set_rts_threshold(hw, value);
-}
-
-static int nrc_set_frag_threshold_radio(struct ieee80211_hw *hw, int radio_idx,
-					u32 value)
-{
-	return nrc_set_frag_threshold(hw, value);
-}
-#endif /* NRC_USE_RADIO_IDX */
 static const struct ieee80211_ops nrc_mac80211_ops = {
 	.tx = nrc_mac_tx,
 	.start = nrc_mac_start,
@@ -4861,11 +4700,7 @@ static const struct ieee80211_ops nrc_mac80211_ops = {
 	.add_interface = nrc_mac_add_interface,
 	.change_interface = nrc_mac_change_interface,
 	.remove_interface = nrc_mac_remove_interface,
-#ifdef NRC_USE_RADIO_IDX
-	.config = nrc_mac_config_radio,
-#else
 	.config = nrc_mac_config,
-#endif
 	.configure_filter = nrc_mac_configure_filter,
 	.bss_info_changed = nrc_mac_bss_info_changed,
 	.start_ap = nrc_mac_start_ap,
@@ -4880,13 +4715,8 @@ static const struct ieee80211_ops nrc_mac80211_ops = {
 	.sta_notify = nrc_mac_sta_notify,
 	.sta_set_txpwr = nrc_mac_sta_set_txpwr,
 	.set_tim = nrc_mac_set_tim,
-#ifdef NRC_USE_RADIO_IDX
-	.set_rts_threshold = nrc_mac_set_rts_threshold_radio,
-	.set_frag_threshold = nrc_set_frag_threshold_radio,
-#else
 	.set_rts_threshold = nrc_mac_set_rts_threshold,
 	.set_frag_threshold = nrc_set_frag_threshold,
-#endif
 	.conf_tx = nrc_mac_conf_tx,
 	.get_survey = nrc_mac_get_survey,
 	.ampdu_action = nrc_mac_ampdu_action,
@@ -4903,12 +4733,6 @@ static const struct ieee80211_ops nrc_mac80211_ops = {
 	.get_et_sset_count = nrc_mac_get_et_sset_count,
 	.get_et_stats = nrc_mac_get_et_stats,
 	.get_et_strings = nrc_mac_get_et_strings,
-#if KERNEL_VERSION(6, 9, 0) <= LINUX_VERSION_CODE
-	.add_chanctx = ieee80211_emulate_add_chanctx,
-	.remove_chanctx = ieee80211_emulate_remove_chanctx,
-	.change_chanctx = ieee80211_emulate_change_chanctx,
-	.switch_vif_chanctx = ieee80211_emulate_switch_vif_chanctx,
-#endif
 	.channel_switch_beacon = nrc_mac_channel_switch_beacon,
 	.pre_channel_switch = nrc_pre_channel_switch,
 	.post_channel_switch = nrc_post_channel_switch,
@@ -5571,11 +5395,7 @@ static int nrc_vcmd_backup_add_entry(struct ieee80211_vif *vif, u8 subcmd,
 static unsigned long nrc_vendor_countdown(struct ieee80211_vif *vif,
 					  struct wireless_dev *wdev, u8 count)
 {
-#ifdef NRC_USE_VIF_CFG
 	u32 beacon_int = vif->bss_conf.beacon_int;
-#else
-	u32 beacon_int = wdev->beacon_interval;
-#endif
 
 	return msecs_to_jiffies(DIV_ROUND_UP(beacon_int * count * 128, 125));
 }
@@ -6589,7 +6409,6 @@ int nrc_register_hw(struct nrc *nw, struct nrc_hif_device *hdev)
 	}
 
 	/* A self-managed wiphy has no regdom until set; sync so hostapd sees the channels. */
-#if KERNEL_VERSION(5, 12, 0) <= LINUX_VERSION_CODE
 	/* cfg80211 asserts both the RTNL and the wiphy lock here */
 	rtnl_lock();
 	wiphy_lock(hw->wiphy);
@@ -6597,12 +6416,6 @@ int nrc_register_hw(struct nrc *nw, struct nrc_hif_device *hdev)
 		(struct ieee80211_regdomain *)&mac80211_regdom);
 	wiphy_unlock(hw->wiphy);
 	rtnl_unlock();
-#else
-	rtnl_lock();
-	ret = regulatory_set_wiphy_regd_sync_rtnl(hw->wiphy,
-		(struct ieee80211_regdomain *)&mac80211_regdom);
-	rtnl_unlock();
-#endif
 	if (ret)
 		WARN_MAC("regulatory_set_wiphy_regd failed (%d)", ret);
 

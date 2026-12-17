@@ -116,11 +116,7 @@ static bool nrc_ps_allowed(struct nrc *nw)
 
 	if (!vif || vif->type != NL80211_IFTYPE_STATION)
 		return false;
-#ifdef NRC_USE_VIF_CFG
 	if (!vif->cfg.ps)
-#else
-	if (!vif->bss_conf.ps)
-#endif
 		return false;
 	return to_i_vif(vif)->authorized;
 }
