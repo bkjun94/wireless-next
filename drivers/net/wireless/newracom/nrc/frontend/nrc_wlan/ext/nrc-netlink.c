@@ -195,7 +195,8 @@ static const struct nla_policy nl_umac_policy[NL_WFA_CAPI_ATTR_LAST] = {
 	[NL_RELAY_MAC] = {.type = NLA_BINARY, .len = ETH_ALEN},
 };
 
-/* Joining a group needs CAP_NET_ADMIN. 6.8 checks GENL_MCAST_CAP_NET_ADMIN
+/* Joining any group of this family needs CAP_NET_ADMIN, so every entry
+ * below carries the flag. 6.8 checks GENL_MCAST_CAP_NET_ADMIN
  * and no longer looks at GENL_UNS_ADMIN_PERM, so test for the new flag
  * first; older kernels with per-group flags check GENL_UNS_ADMIN_PERM.
  * 5.10 has no per-group flags at all, so below 5.15 (the first LTS known
@@ -222,6 +223,9 @@ static const struct genl_multicast_group nl_umac_mcast_grps[] = {
 	},
 	[NL_MCGRP_NRC_CHMGR] = {
 		.name = "nrc-chmgr",
+#ifdef NRC_NL_MCGRP_FLAGS
+		.flags = NRC_NL_MCGRP_FLAGS,
+#endif
 	},
 };
 
