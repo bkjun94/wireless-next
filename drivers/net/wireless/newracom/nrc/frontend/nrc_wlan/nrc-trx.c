@@ -55,7 +55,7 @@ static int tx_h_put_iv(struct nrc_trx_data *tx);
 static int tx_h_put_qos_control(struct nrc_trx_data *tx);
 static int tx_h_twt_assoc(struct nrc_trx_data *tx);
 
-static int rx_h_vendor(struct nrc_trx_data *rx);
+static int rx_h_beacon_mon(struct nrc_trx_data *rx);
 static int rx_h_decrypt(struct nrc_trx_data *rx);
 static int rx_h_check_sn(struct nrc_trx_data *rx);
 static int rx_h_action(struct nrc_trx_data *rx);
@@ -89,7 +89,7 @@ static const struct nrc_trx_handler nrc_tx_handlers[] = {
 static const struct nrc_trx_handler nrc_rx_handlers[] = {
 	{.handler = nrc_rx_h_fixup_ps_poll_sp,
 	 .vif_types = BIT(NL80211_IFTYPE_STATION)},
-	{.handler = rx_h_vendor, .vif_types = NL80211_IFTYPE_ALL},
+	{.handler = rx_h_beacon_mon, .vif_types = NL80211_IFTYPE_ALL},
 	{.handler = rx_h_decrypt, .vif_types = NL80211_IFTYPE_ALL},
 	{.handler = rx_h_check_sn, .vif_types = NL80211_IFTYPE_ALL},
 #if IS_ENABLED(CONFIG_NRC7394_IBSS)
@@ -940,12 +940,12 @@ static int nrc_vendor_ann_event(struct nrc *nw, const u8 *data, u16 len,
 	struct sk_buff *skb;
 
 	/*
-	 * Reached from the RX handler chain, which runs inside
-	 * rcu_read_lock(), so neither the SKB allocation nor the event
-	 * delivery may sleep. The payload is bounded at 255 bytes, so an
-	 * atomic allocation is not a burden.
+	 * Reached from nrc_rx_handler(), inside rcu_read_lock(), so neither
+	 * the SKB allocation nor the event delivery may sleep. The payload is
+	 * one element's body (under 256 bytes), so an atomic allocation is
+	 * not a burden.
 	 */
-	skb = cfg80211_vendor_event_alloc(hw->wiphy, NULL, 255, eid,
+	skb = cfg80211_vendor_event_alloc(hw->wiphy, NULL, len, eid,
 					  GFP_ATOMIC);
 
 	if (!skb)
@@ -995,89 +995,123 @@ static u16 nrc_s1g_beacon_ies_offset(__le16 fc)
 	return off;
 }
 
-static int rx_h_vendor(struct nrc_trx_data *rx)
+/* A vendor element of VENDOR_OUI: OUI (3) + subtype (1) before its body */
+#define NRC_VENDOR_IE_HDR_LEN	4
+
+/*
+ * Subtypes passed to user space as vendor events (subtype = subcommand).
+ * REMOTECMD asks the receiver to run a command; it is never taken from the
+ * air here.
+ */
+static bool nrc_rx_vendor_subcmd(u8 sub)
 {
-	struct ieee80211_hdr *mh = (void *)rx->skb->data;
-	__le16 fc = mh->frame_control;
-	u16 ies_offset = 0, len = 0;
-	const u8 *pos, *data,
-		ann_subs[] = {NRC_SUBCMD_WOWLAN_PATTERN, NRC_SUBCMD_ANNOUNCE1,
-			      NRC_SUBCMD_ANNOUNCE2,	 NRC_SUBCMD_ANNOUNCE3,
-			      NRC_SUBCMD_ANNOUNCE4,	 NRC_SUBCMD_ANNOUNCE5,
-			      NRC_SUBCMD_REMOTECMD,	 NRC_SUBCMD_ANNOUNCE6,
-			      NRC_SUBCMD_ANNOUNCE7,	 NRC_SUBCMD_ANNOUNCE8,
-			      NRC_SUBCMD_ANNOUNCE9,	 NRC_SUBCMD_ANNOUNCE10,
-			      NRC_SUBCMD_ANNOUNCE11,	 NRC_SUBCMD_ANNOUNCE12,
-			      NRC_SUBCMD_ANNOUNCE13,	 NRC_SUBCMD_ANNOUNCE14,
-			      NRC_SUBCMD_ANNOUNCE15,	 NRC_SUBCMD_ANNOUNCE16,
-			      NRC_SUBCMD_ANNOUNCE17,	 NRC_SUBCMD_ANNOUNCE18,
-			      NRC_SUBCMD_ANNOUNCE19,	 NRC_SUBCMD_ANNOUNCE20};
-	const int OUIT_LEN = 4;
-	u8 i;
+	switch (sub) {
+	case NRC_SUBCMD_ANNOUNCE1 ... NRC_SUBCMD_ANNOUNCE5:
+	case NRC_SUBCMD_WOWLAN_PATTERN:
+	case NRC_SUBCMD_ANNOUNCE6 ... NRC_SUBCMD_ANNOUNCE20:
+		return true;
+	default:
+		return false;
+	}
+}
 
-	if (ieee80211_is_beacon(fc)
-	    || ieee80211_is_s1g_beacon(fc)
-	) {
-		struct nrc_vif *i_vif = rx->vif ? to_i_vif(rx->vif) : NULL;
+/**
+ * nrc_rx_vendor_ie() - pass a frame's vendor elements to user space
+ * @rx: the received frame
+ * @sta: its sender as seen from the vif being handled, or NULL
+ *
+ * Vendor elements with the driver's OUI (VENDOR_OUI) in beacons, probe
+ * requests, probe responses and association requests are looked at. They are
+ * passed only when @sta is associated with the vif: anyone in radio range can
+ * send the others, unauthenticated. With
+ * CONFIG_NRC7394_VENDOR_IE_FROM_ANY_PEER the ones in probe requests, probe
+ * responses and association requests are passed from any sender, for
+ * applications that exchange data before association. Each subtype is
+ * passed once per frame, and a frame once (rx->vendor_evt_sent), however many
+ * vifs see it.
+ */
+static void nrc_rx_vendor_ie(struct nrc_trx_data *rx, struct ieee80211_sta *sta)
+{
+	__le16 fc = ((struct ieee80211_hdr *)rx->skb->data)->frame_control;
+	const struct element *elem;
+	bool any_peer = false;
+	u16 ies_offset;
+	u32 sent = 0;
 
-		if (i_vif)
-			DBG_RX("Beacon VIF%d(bcn_timeout=%d)", i_vif->index,
-			       i_vif->is_bcn_timeout);
-		if (!rx->nw->params->disable_cqm && i_vif &&
-		    i_vif->associated) {
-			if (i_vif->is_bcn_timeout) {
-				DBG_MAC("VIF%d beacon receive, is_bcn_timeout to false",
-					i_vif->index);
-				i_vif->is_bcn_timeout = false;
-			}
-			mod_timer(&i_vif->bcn_mon_timer,
-				  jiffies + msecs_to_jiffies(
-						    i_vif->beacon_timeout));
-		}
+	/* a bit of sent per subcommand nrc_rx_vendor_subcmd() passes */
+	BUILD_BUG_ON(NRC_SUBCMD_ANNOUNCE20 >= BITS_PER_TYPE(sent));
 
-		/* Pick the offset for the frame we actually got -- an S1G beacon
-		 * is an Extension frame with a different fixed header. */
-		if (ieee80211_is_s1g_beacon(fc))
-			ies_offset = nrc_s1g_beacon_ies_offset(fc);
-		else
-			ies_offset = offsetof(struct ieee80211_mgmt,
-					      u.beacon.variable);
-
+	if (ieee80211_is_s1g_beacon(fc)) {
+		ies_offset = nrc_s1g_beacon_ies_offset(fc);
+	} else if (ieee80211_is_beacon(fc)) {
+		ies_offset = offsetof(struct ieee80211_mgmt, u.beacon.variable);
 	} else if (ieee80211_is_probe_req(fc)) {
-		DBG_RX("Probe Request");
-		ies_offset =
-			offsetof(struct ieee80211_mgmt, u.probe_req.variable);
+		ies_offset = offsetof(struct ieee80211_mgmt, u.probe_req.variable);
+		any_peer = true;
 	} else if (ieee80211_is_probe_resp(fc)) {
-		DBG_RX("Probe Response");
-		ies_offset =
-			offsetof(struct ieee80211_mgmt, u.probe_resp.variable);
+		ies_offset = offsetof(struct ieee80211_mgmt, u.probe_resp.variable);
+		any_peer = true;
 	} else if (ieee80211_is_assoc_req(fc)) {
-		DBG_RX("Assoc Request");
-		ies_offset =
-			offsetof(struct ieee80211_mgmt, u.assoc_req.variable);
-	} else if (ieee80211_is_data(fc)) {
-		DBG_RX("Data");
+		ies_offset = offsetof(struct ieee80211_mgmt, u.assoc_req.variable);
+		any_peer = true;
+	} else {
+		return;
 	}
 
-	/* Bound the subtraction below: skb->len is unsigned, so a frame shorter
-	 * than the header it claims would wrap to ~4 GiB, and on 64-bit kernels
-	 * the element scan would then walk off the end of the buffer. */
-	if (ies_offset == 0 || rx->skb->len <= ies_offset)
-		goto done;
+	if (!(any_peer && IS_ENABLED(CONFIG_NRC7394_VENDOR_IE_FROM_ANY_PEER)) &&
+	    !(sta && to_i_sta(sta)->state >= IEEE80211_STA_ASSOC))
+		return;
 
-	for (i = 0; i < ARRAY_SIZE(ann_subs); i++) {
-		pos = cfg80211_find_vendor_ie(VENDOR_OUI, ann_subs[i],
-					      rx->skb->data + ies_offset,
-					      rx->skb->len - ies_offset);
+	/* skb->len is unsigned: a frame shorter than its header would wrap */
+	if (rx->skb->len <= ies_offset)
+		return;
 
-		if (pos) {
-			len = *(pos + 1);
-			data = pos + 2 /*ID(1)+LEN(1)*/ + OUIT_LEN;
-			len -= OUIT_LEN;
-			nrc_vendor_ann_event(rx->nw, data, len, ann_subs[i]);
+	for_each_element_id(elem, WLAN_EID_VENDOR_SPECIFIC,
+			    rx->skb->data + ies_offset,
+			    rx->skb->len - ies_offset) {
+		const u8 *d = elem->data;
+		u8 sub;
+
+		if (elem->datalen < NRC_VENDOR_IE_HDR_LEN ||
+		    ((d[0] << 16) | (d[1] << 8) | d[2]) != VENDOR_OUI)
+			continue;
+
+		sub = d[3];
+		if (!nrc_rx_vendor_subcmd(sub) || (sent & BIT(sub)))
+			continue;
+
+		if (!nrc_vendor_ann_event(rx->nw, d + NRC_VENDOR_IE_HDR_LEN,
+					  elem->datalen - NRC_VENDOR_IE_HDR_LEN,
+					  sub))
+			sent |= BIT(sub);
+	}
+
+	if (sent)
+		rx->vendor_evt_sent = true;
+}
+
+/* A beacon of the associated AP restarts the vif's beacon loss timer */
+static int rx_h_beacon_mon(struct nrc_trx_data *rx)
+{
+	__le16 fc = ((struct ieee80211_hdr *)rx->skb->data)->frame_control;
+	struct nrc_vif *i_vif;
+
+	if (!ieee80211_is_beacon(fc) && !ieee80211_is_s1g_beacon(fc))
+		return 0;
+
+	i_vif = to_i_vif(rx->vif);
+	VBS_RX("bcn rx: vif=%d bcn_timeout=%d", i_vif->index,
+	       i_vif->is_bcn_timeout);
+	if (!rx->nw->params->disable_cqm && i_vif->associated) {
+		if (i_vif->is_bcn_timeout) {
+			DBG_MAC("VIF%d beacon receive, is_bcn_timeout to false",
+				i_vif->index);
+			i_vif->is_bcn_timeout = false;
 		}
+		mod_timer(&i_vif->bcn_mon_timer,
+			  jiffies + msecs_to_jiffies(i_vif->beacon_timeout));
 	}
-done:
+
 	return 0;
 }
 
@@ -1092,13 +1126,6 @@ static void nrc_rx_handler(void *data, u8 *mac, struct ieee80211_vif *vif)
 
 	rcu_read_lock();
 
-	if (ieee80211_is_probe_req(mh->frame_control) ||
-	    ieee80211_is_probe_resp(mh->frame_control) ||
-	    ieee80211_is_assoc_req(mh->frame_control)) {
-		res = rx_h_vendor(rx);
-		if (res < 0)
-			goto rxh_out;
-	}
 	/*
 	 * Beacon (Management) frame header format (type:0, subtype:8)
 	 * fc(2) + duration(2) + addr1(da)(6) + addr2(sa)(6) + addr3(6) + ...
@@ -1114,6 +1141,10 @@ static void nrc_rx_handler(void *data, u8 *mac, struct ieee80211_vif *vif)
 			(struct ieee80211_ext *)rx->skb->data;
 		sta = nrc_find_all_sta(vif, ext_h->u.s1g_beacon.sa);
 	}
+
+	/* before the bypass check: a sender may be passed without a sta */
+	if (!rx->vendor_evt_sent)
+		nrc_rx_vendor_ie(rx, sta);
 
 	if (!sta && !rx->nw->params->enable_beacon_bypass)
 		goto rxh_out;

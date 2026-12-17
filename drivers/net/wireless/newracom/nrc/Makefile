@@ -17,6 +17,10 @@ IBSS ?= n
 # TX power set by iw/iwconfig, Kconfig NRC7394_IW_TXPOWER (default: y)
 IW_TXPOWER ?= y
 
+# Vendor IEs from unassociated peers passed to user space, Kconfig
+# NRC7394_VENDOR_IE_FROM_ANY_PEER (default: y)
+VENDOR_IE_FROM_ANY_PEER ?= y
+
 # WLAN extension nrc_wlan_ext.ko (private netlink interface), Kconfig
 # NRC7394_WLAN_EXT (default: y)
 WLAN_EXT ?= y
@@ -92,7 +96,8 @@ NRC_KCONFIG += CONFIG_NRC7394_DEBUG=$(if $(filter y,$(DEBUG)),y)
 NRC_KCONFIG += CONFIG_NRC7394_IBSS=$(if $(filter y,$(IBSS)),y)
 NRC_KCONFIG += CONFIG_NRC7394_IW_TXPOWER=$(if $(filter y,$(IW_TXPOWER)),y)
 NRC_KCONFIG += CONFIG_NRC7394_WLAN_EXT=$(if $(filter y,$(WLAN_EXT)),m)
-NRC_C_OPTIONS := DEBUG IBSS IW_TXPOWER WLAN_EXT
+NRC_KCONFIG += CONFIG_NRC7394_VENDOR_IE_FROM_ANY_PEER=$(if $(filter y,$(VENDOR_IE_FROM_ANY_PEER)),y)
+NRC_C_OPTIONS := DEBUG IBSS IW_TXPOWER WLAN_EXT VENDOR_IE_FROM_ANY_PEER
 NRC_DEFINES := $(foreach c,$(filter-out %=,$(NRC_KCONFIG)),$(if $(filter $(addprefix CONFIG_NRC7394_,$(NRC_C_OPTIONS)),$(firstword $(subst =, ,$(c)))),-D$(firstword $(subst =, ,$(c)))=1))
 
 # The C sources see the kernel's autoconf.h ahead of the -D above: an option
@@ -244,6 +249,7 @@ help:
 	@echo "  IBSS=y       - Enable IBSS (ad-hoc) mode (firmware needs IBSS too)"
 	@echo "  IW_TXPOWER=n - Ignore iw/iwconfig TX power (board data only)"
 	@echo "  WLAN_EXT=n   - No nrc_wlan_ext.ko (private netlink interface)"
+	@echo "  VENDOR_IE_FROM_ANY_PEER=n - Pass vendor IEs only from the associated peer"
 	@echo "  LAYERS=2     - nrc_spi.ko (SPI backend + HAL core), nrc_wlan.ko, nrc_wlan_ext.ko, nrc-mcp.ko"
 	@echo "  LAYERS=1     - nrc.ko (every layer)"
 	@echo ""

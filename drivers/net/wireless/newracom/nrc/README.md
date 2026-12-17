@@ -76,6 +76,7 @@ Device Drivers -> Network device support -> Wireless LAN
      -> Enable debug support                             [CONFIG_NRC7394_DEBUG]
      -> IBSS (ad-hoc) mode                               [CONFIG_NRC7394_IBSS]
      -> TX power set by iw/iwconfig                      [CONFIG_NRC7394_IW_TXPOWER]
+     -> Pass vendor IEs from unassociated peers          [CONFIG_NRC7394_VENDOR_IE_FROM_ANY_PEER]
 ```
 
 Dependencies: `CONFIG_MAC80211`, `CONFIG_SPI`, `CONFIG_FW_LOADER`.
@@ -149,7 +150,8 @@ not hold:
 - A wrapper `Makefile` for building outside a kernel tree on kernels 5.10
   and later: `make` (native), `make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu-`,
   with `KDIR=`, `LAYERS=3|2|1`, `DEBUG=y`, `IBSS=y`, `IW_TXPOWER=n`,
-  `WLAN_EXT=n` selecting the kernel and the options.
+  `WLAN_EXT=n`, `VENDOR_IE_FROM_ANY_PEER=n` selecting the kernel and the
+  options.
 - Developer documentation under `docs/` (start at `docs/000_Index.md`),
   with the architecture, layer, power-management and firmware-lifecycle
   descriptions.

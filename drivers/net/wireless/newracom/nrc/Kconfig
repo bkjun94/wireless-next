@@ -113,4 +113,25 @@ config NRC7394_IW_TXPOWER
 
 	  If unsure, say Y.
 
+config NRC7394_VENDOR_IE_FROM_ANY_PEER
+	bool "Pass vendor IEs from unassociated peers to user space"
+	depends on NRC7394
+	default y
+	help
+	  Vendor elements with the driver's OUI (FC:FF:AA) in received
+	  beacons, probe requests, probe responses and association requests
+	  are passed to user space as nl80211 vendor events. With this
+	  option the ones in probe requests, probe responses and association
+	  requests are passed from any peer, for applications that exchange
+	  data before association; anyone in radio range can send them,
+	  unauthenticated.
+
+	  Say N to pass vendor elements only from a peer associated with
+	  this device. An association request arrives before the
+	  association, so its elements are then not passed. Either way
+	  beacons need the associated AP, remote command elements are never
+	  passed, and sending vendor elements is not affected.
+
+	  If unsure, say Y.
+
 endif # NRC7394

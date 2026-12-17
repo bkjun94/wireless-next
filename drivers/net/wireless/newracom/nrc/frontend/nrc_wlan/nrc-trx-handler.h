@@ -26,6 +26,8 @@ struct sk_buff;
  * @sta: Station (may be NULL)
  * @skb: Socket buffer being processed
  * @result: Handler result code
+ * @vendor_evt_sent: RX only: the frame's vendor elements were already passed
+ *	to user space (vendor events are per wiphy, a frame is handled per vif)
  */
 struct nrc_trx_data {
 	struct nrc *nw;
@@ -33,6 +35,7 @@ struct nrc_trx_data {
 	struct ieee80211_sta *sta;
 	struct sk_buff *skb;
 	int result;
+	bool vendor_evt_sent;
 };
 
 /**
